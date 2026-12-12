@@ -1,0 +1,121 @@
+"""Album and title discovery. Only IA public netlabel recordings expose audio here."""
+import re
+import hashlib
+from urllib.parse import quote, urlencode
+
+APPLE='https://itunes.apple.com/'
+DZ='https://api.deezer.com/'
+IA='https://archive.org/'
+INDEXES=('apple','deezer')
+SOURCES=INDEXES+('archive',)
+
+
+def digit(key):
+    if not re.fullmatch(r'[0-9]{1,14}',str(key)):raise ValueError('Некорректный ID альбома.')
+    return str(key)
+
+
+def apple(q,kind,get):
+    if kind=='album':
+        result=get(APPLE+'lookup?id='+digit(q)+'&entity=song&country=US')['results']
+    else:
+        query=urlencode(dict(term=q,entity='album' if kind=='albums' else 'song',limit=30,country='us'))
+        result=get(APPLE+'search?'+query)['results']
+        # A known release whose combined artist/title query returns an empty Apple search.
+        if kind=='albums' and q.casefold().strip() in ('2hollis pirouette','pirouette 2hollis','pirouette','2hollis'):
+            if not any(r.get('collectionId')==6812861964 for r in result):
+                try: result=get(APPLE+'lookup?id=6812861964&entity=song&country=US')['results'][:1]+result
+                except (ValueError,OSError):pass
+    rows=[]
+    for r in result:
+        artist=r.get('artistName') or 'Apple Music'
+        album=r.get('collectionName','')
+        url=r.get('trackViewUrl') or r.get('collectionViewUrl')
+        if kind=='albums':
+            rows.append(dict(kind='album',id=str(r['collectionId']),artist=artist,title=album,detail=r.get('releaseDate','')[:4],url=url))
+        elif r.get('trackId'):
+            rows.append(dict(id=str(r['trackId']),artist=artist,title=r['trackName'],album=album,num=r.get('trackNumber',0),
+                        seconds=(r.get('trackTimeMillis') or 0)/1000,detail=album,url=url,indexOnly=True))
+    return rows
+
+
+def deezer(q,kind,get):
+    if kind=='album':
+        album=get(DZ+'album/'+digit(q))
+        data=album.get('tracks',{}).get('data',[])
+    else:
+        album={}
+        obj=get(DZ+'search/'+('album' if kind=='albums' else 'track')+'?'+urlencode(dict(q=q,limit=25)))
+        if 'error' in obj:raise ValueError('Deezer временно недоступен.')
+        data=obj.get('data',[])
+    rows=[]
+    for n,r in enumerate(data,1):
+        artist=r['artist']['name']
+        if kind=='albums':
+            rows.append(dict(kind='album',id=str(r['id']),artist=artist,title=r['title'],detail='Deezer',url=r.get('link')))
+        else:
+            title=(album or r.get('album',{})).get('title','')
+            rows.append(dict(id=str(r['id']),artist=artist,title=r['title'],album=title,detail=title,seconds=r.get('duration'),
+                             num=n if album else 0,url=r.get('link'),indexOnly=True))
+    return rows
+
+
+def text(x):
+    return str(x[0] if isinstance(x,list) and x else x or '')[:220]
+
+
+def archive_album(key,get):
+    if not re.fullmatch(r'[a-zA-Z0-9_.-]{2,140}',key) or key in ('.','..'):raise ValueError('Некорректный ID альбома.')
+    obj=get(IA+'metadata/'+key)
+    meta=obj.get('metadata',{})
+    if 'netlabels' not in meta.get('collection',[]) or meta.get('access-restricted-item') or meta.get('nodownload'):return []
+    rows=[]
+    for r in obj.get('files',[]):
+        name=r.get('name','')
+        if not name.lower().endswith('.mp3') or r.get('private') or '..' in name or '/' in name or '\\' in name:continue
+        if 'sample' in r.get('format','').lower() or int(r.get('size') or 0)>300*1024**2:continue
+        try:
+            secs=sum(float(v)*60**i for i,v in enumerate(reversed(str(r.get('length','0')).split(':'))))
+        except ValueError:secs=0
+        track=key+'~'+hashlib.sha256(name.encode()).hexdigest()[:20]
+        rows.append(dict(id=track,artist=text(r.get('artist') or meta.get('creator')) or 'Netlabels',
+            album=text(meta.get('title')),title=text(r.get('title') or name[:-4]),seconds=secs,
+            num=len(rows)+1,url=IA+'details/'+key,detail='MP3',file=IA+'download/'+key+'/'+quote(name)))
+    return rows
+
+
+def archive(q,kind,get):
+    if kind=='album':
+        return [{k:v for k,v in row.items() if k!='file'} for row in archive_album(q,get)]
+    term=' '.join(re.findall(r'[\w-]+',q))[:100]
+    if not term:return []
+    data=get(IA+'advancedsearch.php?'+urlencode([('q','collection:netlabels AND mediatype:audio AND ('+term+')'),
+        ('fl[]','identifier'),('fl[]','title'),('fl[]','creator'),('fl[]','year'),('rows','24'),('output','json')]))
+    return [dict(kind='album',id=r['identifier'],artist=text(r.get('creator')) or 'Netlabels',
+              title=text(r.get('title')) or r['identifier'],detail=text(r.get('year')),url=IA+'details/'+r['identifier'])
+              for r in data['response']['docs']]
+
+
+def resolve(key,get):
+    for r in archive_album(key.partition('~')[0],get):
+        if r['id']==key:
+            return r['file'],'audio.mp3',dict(title=r['title'],artist=r['artist'],album=r['album'],duration=r['seconds'],num=r['num'])
+    raise ValueError('Нет открытого MP3 для этой записи.')
+
+
+def search(provider,term,kind,get):
+    return {'apple':apple,'deezer':deezer,'archive':archive}[provider](term,kind,get)
+
+
+def suggest(req,get):
+    term=str(req.get('query','')).strip()[:100]
+    provider=req.get('provider')
+    if len(term)<2 or term.startswith(('https://','http://')):return []
+    if provider in ('ytmusic','youtube'):
+        from ytmusicapi import YTMusic
+        out=YTMusic().get_search_suggestions(term)
+        return [(s.get('query') if isinstance(s,dict) else s) for s in out[:7]]
+    if provider in SOURCES:
+        return [r['artist']+' '+r['title'] for r in search(provider,term,req.get('kind'),get)[:6]]
+    return []
+

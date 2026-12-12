@@ -1,0 +1,183 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),{spawn}=require('node:child_process');
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+ const dir=path.resolve(process.argv[2]),mode=process.argv[3]||'offline';
+ const exe=path.join(dir,'KADR-08.exe');
+ const proc=spawn(exe,['--serve'],{cwd:dir,windowsHide:true,env:{...process.env,PYTHONHOME:'',PYTHONPATH:'',PATH:process.env.WINDIR+'\\System32'}});
+ const exit=new Promise(ok=>proc.on('exit',ok));
+ let browser,errors=[];
+ try{
+  browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--mute-audio']});
+  const p=await browser.newPage({viewport:{width:1360,height:840}});
+  p.on('pageerror',e=>{errors.push(e.message);console.log('error',e.message)});
+  p.on('requestfailed',r=>{if(r.url().includes('127.0.0.1'))console.log('failed',r.url().slice(0,40),r.failure().errorText)});
+  p.setDefaultTimeout(5000);
+  for(let n=0;n<40;n++){if(proc.exitCode!==null)throw Error('server not running');try{await p.goto('http://127.0.0.1:17866/');break}catch{await wait(250)}}
+  const click=s=>p.locator(s).first().click(),tab=i=>click('#pages button:nth-child('+i+')'),snap=s=>p.screenshot({path:'refs/'+s+'.png'});
+  await p.waitForFunction(()=>local.length>0||document.querySelector('#title').textContent);await wait(480);
+  console.log('catalog',await p.evaluate(()=>[local.length,log.length]));
+  await snap(mode==='check'?'player':'display');
+  if(mode==='flow'){
+    console.log('styles',await p.evaluate(()=>[document.styleSheets.length,canvas.clientWidth,canvas.width,document.body.className,document.styleSheets[0]?.cssRules.length]));
+    if(!dir.includes('.tests'))throw Error('Use test folder');
+    await p.evaluate(()=>{window.drawCount=0;window.initialCanvas=$('#art');
+      const render=visual.render;visual.render=(...args)=>{drawCount++;render(...args)}});
+    if(await p.evaluate(()=>state.monoTheme===0))await click('#theme');
+    await p.evaluate(()=>playFrom(local[0],local.concat(Object.values(saved))));
+    await p.waitForFunction(()=>active&&drawCount>20);
+    await click('#fx');await p.selectOption('#flow','stream');
+    await p.evaluate(()=>{$('#interval').value=4;$('#interval').oninput()});
+    await snap('motion');await click('#fx');await wait(800);await snap('ambient');
+    for(let i=1;i<=5;i++){
+      await tab(i);if(i===2)await click('#shelves button:nth-child(4)');
+      const count=await p.evaluate(()=>drawCount);
+      await wait(670);
+      assert(await p.evaluate(c=>drawCount>c+6&&initialCanvas===$('#art')&&canvas.width>650,count));
+      await snap('ambient'+i);
+      console.log('tab',i,await p.evaluate(()=>[visual.index,canvas.width,canvas.height]));
+      await click('#expand');await p.waitForFunction(()=>!!document.fullscreenElement&&$('#glass').contains($('footer')));
+      assert(await p.evaluate(()=>$('#glass').contains($('footer'))&&$('#glass').contains($('#expand'))));
+      if(i===2){
+        await p.mouse.move(260,350);await wait(3050);await snap('ambientFull');
+        assert(await p.evaluate(()=>$('#glass').classList.contains('idle')));
+        await p.mouse.move(360,250);await wait(430);await snap('ambientControls')
+      }
+      await click('#expand');await p.waitForFunction(()=>!document.fullscreenElement&&$('.chassis').contains($('footer')));
+      assert(await p.evaluate(i=>page===i-1&&$('.chassis').contains($('footer')),i));
+    }
+    await click('#settings');await p.evaluate(()=>{backdrop.value=0;backdrop.oninput()});
+    await click('#optionsClose');await wait(520);
+    assert.equal(await p.evaluate(()=>getComputedStyle(canvas).opacity),'0');
+    await click('#settings');await p.evaluate(()=>{backdrop.value=60;backdrop.oninput()});
+    await p.selectOption('#lang','en');await snap('ambientSettings');await click('#optionsClose');
+    await click('#theme');await tab(2);await wait(440);await snap('ambientLightList');
+    await tab(1);await wait(680);await snap('ambientLight');
+    await click('#fx');await p.selectOption('#flow','scenes');await click('#fx');
+    await p.locator('#stage').dblclick();await p.waitForFunction(()=>!!document.fullscreenElement&&$('#glass').contains($('footer')));
+    await click('#expand');await p.waitForFunction(()=>!document.fullscreenElement&&$('.chassis').contains($('footer')));
+    await p.setViewportSize({width:1024,height:690});await wait(500);await snap('ambientSmall');
+    await p.evaluate(()=>flush());await p.reload();await p.waitForFunction(()=>local.length>0);
+    assert.deepEqual(await p.evaluate(()=>[prefs.flow,prefs.backdrop]),['scenes',60])
+  }else if(mode==='online'){
+    p.setDefaultTimeout(40000);
+    await tab(3);await p.fill('#term','2hollis boy');await click('#kinds button:nth-child(2)');
+    await p.waitForFunction(()=>!matches.textContent.includes('Поиск…'));
+    console.log((await p.innerText('#matches')).slice(0,120));
+    if(await p.locator('#matches .tile').count()){
+      await click('#matches .tile');await p.waitForFunction(()=>!matches.textContent.includes('Поиск…'));
+      console.log((await p.innerText('#matches')).slice(0,220));await snap('album');
+      await click('#matches .text');await p.waitForFunction(()=>!transitioning);
+      await click('#matches .crumb button:has-text("В альбомы")');
+      await p.waitForFunction(()=>page===1&&albums[0].ids.length>1&&lists.length===0);await tab(3);
+      console.log('album audio',await p.evaluate(()=>[active,current?.track.title,$('#alert').textContent]));
+    }
+    await p.fill('#term','Kevin MacLeod Cipher');await click('#kinds button:first-child');
+    await p.waitForFunction(()=>!matches.textContent.includes('Поиск…'));console.log((await p.innerText('#matches')).slice(0,150));
+    await click('#matches .text');await p.waitForFunction(()=>!transitioning);
+    console.log('audio',await p.evaluate(()=>[active,current?.track.title,$('#alert').textContent]));
+    await tab(1);await p.waitForFunction(()=>active&&current.audio.currentTime>.4&&current.track.title==='Cipher'&&bins.some(v=>v>20));
+    await p.evaluate(()=>current.audio.currentTime=63);await p.waitForFunction(()=>current.audio.currentTime>63.3);
+    await tab(3);await click('#matches .entry button[title="В любимые"]');
+    await tab(2);await click('#shelves button:nth-child(1)');await p.waitForSelector('#shelf .entry');
+    console.log('network',await p.evaluate(()=>[current.audio.duration,current.audio.currentTime,local.length,likes.length]));
+    await tab(3);await p.fill('#term','2holl');
+    await p.waitForSelector('#suggestions button',{timeout:14000});
+    console.log('typeahead',await p.innerText('#suggestions'));
+    await p.press('#term','Escape');await p.fill('#term','');
+    await p.selectOption('#provider','apple');await p.fill('#term','2hollis Pirouette');await click('#kinds button:nth-child(2)');
+    await click('#matches .tile');await p.waitForSelector('#matches .entry');console.log('Apple tracks',await p.locator('#matches .entry').count());
+    assert.equal(await p.locator('#matches .entry').count(),16);
+    await click('#matches .entry .key');await p.waitForSelector('#matches .entry');assert.equal(await p.inputValue('#provider'),'youtube');
+    await click('#matches .crumb .lead button, #matches .crumb .grow button');
+    await p.fill('#term','');await p.selectOption('#provider','archive');await p.fill('#term','techno');await click('#finder button');
+    await click('#matches .tile');await click('#matches .entry .text');await tab(1);
+    await p.waitForFunction(()=>current?.track.provider==='archive'&&current.audio.currentTime>.2);
+    console.log('Archive',await p.evaluate(()=>[current.track.title,current.audio.duration]));
+    await p.evaluate(()=>flush());await p.reload();await p.waitForFunction(()=>local.length>0);
+    assert(await p.evaluate(()=>albums[0].ids.every(id=>lookup(id))&&lists.length===0&&!!lookup(likes[0])));
+  }else if(mode==='rev'){
+    await tab(2);await click('#shelves button:nth-child(3)');
+    console.log('restored',await p.evaluate(()=>[albums.length,lists.length,albums.map(a=>a.ids.filter(lookup).length)]));
+    await click('#shelves button:nth-child(2)');await wait(300);await snap('albums2');
+    await tab(5);await snap('stats2');await p.selectOption('#period','1');await snap('day2');
+    assert.equal(await p.locator('.column').count(),24);
+    await click('.profileTabs .tabs button:nth-child(2)');await tab(1);
+    await p.evaluate(()=>playFrom(local[0],local));await p.waitForFunction(()=>active);await click('#expand');await p.waitForFunction(()=>!!document.fullscreenElement&&$('#glass').contains($('footer')));
+    await p.setViewportSize({width:1920,height:1080});await click('footer #bottomLike');
+    await p.mouse.move(380,400);await p.mouse.wheel(0,-100);await wait(400);
+    console.log('volume',await p.inputValue('#vol'));
+    await p.mouse.move(600,510);await snap('full2');
+    await click('#fx');await p.selectOption('#effect','grain');await click('#fx');
+    await click('#expand');await click('#settings');await snap('options2');await p.selectOption('#lang','en');await click('#optionsClose');
+    await tab(5);await snap('english2');console.log('EN',await p.innerText('#pages'));
+    await p.evaluate(()=>flush());await p.reload();await p.waitForFunction(()=>local.length>0);
+    console.log('persist',await p.evaluate(()=>[prefs.lang,likes.length,Object.keys(saved).length]));
+    assert.equal(await p.locator('html').getAttribute('lang'),'en');
+    await tab(1);await click('#play');await click('#fx');await p.evaluate(()=>{$('#interval').value=4;$('#interval').oninput()});await click('#fx');
+    const scene=await p.evaluate(()=>visual.index);
+    await p.waitForFunction(i=>visual.index!==i,scene,{timeout:8500});
+    for(let i=0;i<9;i++){await p.evaluate(()=>visual.skip(false));await wait(50)}
+  }else if(mode==='libraryQA'){
+    if(!dir.includes('.tests'))throw Error('Use test folder');
+    p.setDefaultTimeout(45000);
+    await tab(2);await click('#shelves button:nth-child(3)');
+    const initial=await p.evaluate(()=>[log.length,lists.length,albums.length,likes.length]);
+    console.log('Initial counts',initial);
+    for(const [name,count] of [['Die Lit',19],['ASTROWORLD',17]]){
+     await click('#shelves button:nth-child(2)');
+     await p.locator('#shelf .tile').filter({hasText:name}).first().click();
+     const found=await p.locator('#shelf .entry').count();console.log(name,found);
+     assert.equal(found,count);
+     await click('#shelf .entry .text');await tab(1);await p.waitForFunction(()=>!transitioning);
+     const played=await p.evaluate(()=>[active,current?.track.album,current?.track.title,current?.audio.duration,$('#alert').textContent]);
+     console.log('Playback',played);
+     if(played[1]===name){
+       await p.waitForFunction(()=>active&&current.audio.currentTime>.45&&bins.some(v=>v>20));await click('#play')
+     }
+     await tab(2)
+    }
+    await click('#shelf .entry button[title="Действия с треком"]');await click('#dialog button:has-text("Добавить в плейлист")');
+    await click('#dialog button:has-text("Новый плейлист")');await p.fill('#dialog input','QA Mix');await click('#dialog button:has-text("Сохранить")');
+    await click('#shelves button:nth-child(3)');assert.equal(await p.locator('#shelf .tile').count(),initial[1]+1);
+    await p.evaluate(()=>flush());await p.reload();await p.waitForFunction(()=>queue.length>0);
+    await tab(2);await click('#shelves button:nth-child(2)');await wait(450);
+    await snap('albumsRestored');
+    console.log('After restart',await p.evaluate(()=>[albums.length,lists.length,lists[0].name,albums.every(a=>a.ids.every(lookup)),!!lookup(lists[0].ids[0])]));
+    await click('#shelves button:nth-child(3)');await click('#shelf .tile');assert.equal(await p.locator('#shelf .entry').count(),1)
+  }else if(mode==='check'){
+    await tab(2);await snap('library');await tab(4);await snap('eq-user');await tab(5);await click('.sorting button:last-child');await snap('profile');
+    console.log(await p.evaluate(()=>[local.length,log.length,state.vol]));
+  }else{
+    await click('#play');await p.waitForFunction(()=>active&&bins.some(v=>v>25));
+    await wait(1200);await snap('live');
+    await click('#theme');await wait(400);await snap('white');await click('#theme');
+    await p.evaluate(()=>{current.audio.currentTime=current.audio.duration-2.5});
+    await p.waitForFunction(()=>active&&tail&&current.track.id===queue[0].id);
+    await p.waitForFunction(()=>!tail);
+    console.log('crossfade OK');
+    await click('#next');await wait(800);
+    await tab(4);await p.selectOption('#preset',{index:1});await wait(400);await snap('eq');
+    await click('#banks button:nth-child(2)');await p.fill('#hz','580');await p.press('#hz','Enter');
+    assert.equal(await p.evaluate(()=>state.rack.banks[1].bands[2].f),580);
+    await click('#bypass');await click('#bypass');await tab(1);await click('#nowActions button');await click('#nowActions button:last-child');
+    await click('dialog button:has-text("Добавить в плейлист")');await click('dialog button:has-text("Новый плейлист")');
+    await p.fill('#dialog input','Проверка');await click('dialog button:has-text("Сохранить")');
+    await tab(2);await click('#shelves button:nth-child(1)');assert.equal(await p.locator('#shelf .entry').count(),1);
+    await click('#shelves button:nth-child(3)');await click('#shelf .tile');assert.equal(await p.locator('#shelf .entry').count(),1);
+    await click('#shelf .text');await p.waitForFunction(()=>queue.length===1);
+    await tab(5);await click('.sorting button:last-child');await snap('profile');await click('#play');await wait(550);
+    await p.reload();await p.waitForFunction(()=>local.length>0);
+    assert.deepEqual(await p.evaluate(()=>[lists[0].name,likes.length,state.rack.banks[1].bands[2].f]),['Проверка',1,580]);
+    await tab(2);await click('#shelves button:nth-child(2)');await click('#shelf .tile');await snap('library');
+    if(mode==='disposable'&&dir.includes('.tests')&&dir.includes('disposable')){
+     await click('#shelves button:nth-child(4)');await click('#shelf .entry button[title="Действия с треком"]');await click('dialog .danger');await click('dialog .solid');
+     await p.waitForFunction(()=>local.length===2);console.log('test deletion OK');
+     await p.setInputFiles('#files','../.tests/ep/Нулевая фаза.mp3');
+     await wait(500)
+    }
+    await p.setViewportSize({width:1024,height:690});await tab(1);await wait(300);await snap('small')
+  }
+  assert.deepEqual(errors,[]);await p.close();await Promise.race([exit,wait(6200)]);
+  console.log('OK',mode)
+ }finally{if(browser)await browser.close();if(proc.exitCode===null)proc.kill()}
+})().catch(err=>{console.error(err);process.exitCode=1})
