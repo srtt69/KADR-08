@@ -1,7 +1,7 @@
 """Original instrumental demo EP. Build dependencies: numpy, lameenc and vendor/mutagen."""
 from pathlib import Path
 import sys
-sys.path.insert(0,'vendor')
+sys.path.insert(0,str(Path(__file__).resolve().parent/'KADR'/'vendor'))
 import numpy as np
 import lameenc
 from mutagen.id3 import ID3, TIT2, TPE1, TALB, TRCK, TCON, TBPM

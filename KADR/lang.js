@@ -1,5 +1,9 @@
 'use strict';
 const english={
+ "Гость": "Guest",
+ "Отдельная временная фонотека. Импортированные копии, история и настройки удалятся при закрытии плеера.": "Separate temporary library. Closing the player clears imported copies, history and preferences.",
+ "Скачивание отключено в гостевом режиме.": "Downloads are disabled in guest mode.",
+ "Некорректный формат настроек.": "Invalid settings format.",
  "Фон вкладок": "Tab background",
  "Движение": "Motion",
  "Единый поток": "Continuous flow",

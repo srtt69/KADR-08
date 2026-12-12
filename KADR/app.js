@@ -49,6 +49,9 @@ function message(s,ms=4000){
  timer=setTimeout(()=>$('#alert').hidden=true,ms)
 }
 const state=JSON.parse($('meta[name=volna-usb]').content),token=$('meta[name=volna-token]').content;
+const guest=$('meta[name=kadr-guest]').content==='1';
+$('#guestBadge').hidden=$('#guestHint').hidden=!guest;
+if(guest)document.title='KADR-08 / Guest';
 const prefs=state.prefs??={};
 setLanguage(prefs.lang||'ru');
 const connection=new EventSource('/window/'+token);
@@ -393,7 +396,7 @@ function menu(t,context){
  }
  action(stars.includes(t.artist)?L('Убрать артиста из любимых'):L('Любимый артист · ')+t.artist,()=>{toggleID(stars,t.artist);if(page===4)profile()},'star');
  action(L('Все треки артиста'),()=>artistView(t.artist),'search');
- if(t.provider)action(L('Скачать на устройство'),()=>download(t),'down');
+ if(t.provider&&!guest)action(L('Скачать на устройство'),()=>download(t),'down');
  else{
   action(L('Изменить в фонотеке'),()=>fields(L('Сведения о треке'),[[L('Название'),t.title],[L('Исполнитель'),t.artist],[L('Альбом'),t.album]],async(title,artist,album)=>{
     try{await api('edit',{id:t.id,title,artist,album});await refresh();message(L('Сведения обновлены'))}catch(e){message(e.message)}
@@ -425,7 +428,7 @@ function entry(t,i,list,context=null){
    if(t.link?.startsWith('https://')){
     const a=node('a','','↗');a.href=t.link;a.target='_blank';a.rel='noopener noreferrer';a.title=L('Источник');row.append(a)
    }
-   if(t.provider)row.append(btn('',e=>download(t,e.currentTarget),'down','',L('Скачать на устройство')));
+   if(t.provider&&!guest)row.append(btn('',e=>download(t,e.currentTarget),'down','',L('Скачать на устройство')));
    row.append(heart(t))
  }
  row.append(more(t,context));

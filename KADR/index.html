@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="kadr-guest" content="__GUEST__">
 <meta name="volna-token" content="__TOKEN__">
 <title>KADR-08</title><link rel="icon" href="/mark.svg"><link rel="stylesheet" href="style.css">
 </head><body>
@@ -8,7 +9,7 @@
 <div class="chassis">
 <header><div class="brand"><svg viewBox="0 0 52 38" aria-hidden="true"><path fill="currentColor" d="M1 1h9v36H1zM14 1h8v13L36 1h13L30 19l19 18H36L22 24v13h-8z"/></svg>KADR-08</div>
 <nav id="pages"><button>Плеер</button><button>Фонотека</button><button>Поиск</button><button>Эквалайзер</button><button>Профиль</button></nav>
-<div class="row"><button id="theme" data-icon="theme" title="Инверсия темы"></button><button id="settings" title="Настройки" data-icon="gear"></button></div></header>
+<div class="row"><span id="guestBadge" class="mono" hidden>Гость</span><button id="theme" data-icon="theme" title="Инверсия темы"></button><button id="settings" title="Настройки" data-icon="gear"></button></div></header>
 <main>
 <section id="home">
 <div class="screen">
@@ -59,6 +60,7 @@
 </div>
 <dialog id="options">
 <div class="sectionHead"><h3>Настройки</h3><button data-icon="close" title="Закрыть" id="optionsClose"></button></div>
+<p id="guestHint" hidden>Отдельная временная фонотека. Импортированные копии, история и настройки удалятся при закрытии плеера.</p>
 <label>Язык интерфейса<select id="lang"><option value="ru">Русский</option><option value="en">English</option></select></label>
 <label>Плавный переход <input id="fade" type="range" min="0" max="12" value="4"><output></output></label>
 <p>Первый трек постепенно затихает, пока звучание следующего нарастает. При нуле треки играют по очереди без наложения.</p>

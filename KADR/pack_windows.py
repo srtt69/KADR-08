@@ -5,6 +5,7 @@ import sys
 import tempfile
 import zipfile
 import player
+from importlib.metadata import distribution
 
 root=Path(__file__).resolve().parent
 app=Path(sys.argv[1]).resolve()/'KADR-08'
@@ -24,6 +25,8 @@ if '--local' in sys.argv:
     add_songs()
     sys.exit()
 
+if (app/'data').exists():
+    raise RuntimeError('Package only a fresh build without a data directory.')
 player.PORTABLE=True
 player.DATA=app/'data'
 add_songs()
@@ -32,16 +35,18 @@ assert not (player.DATA/'settings.json').exists()
 with player.db() as db:
     assert all(not Path(r[0]).is_absolute() for r in db.execute('select path from tracks'))
 shutil.copyfile(root/'guide.txt',app/'Прочти меня.txt')
+shutil.copyfile(root/'KADR-Guest.cmd',app/'KADR-Guest.cmd')
 lic=app/'_internal'/'licenses'
 lic.mkdir(exist_ok=True)
-shutil.copyfile(Path(sys.prefix)/'LICENSE.txt',lic/'Python.txt')
+shutil.copyfile(Path(sys.base_prefix)/'LICENSE.txt',lic/'Python.txt')
 for f in root.glob('catalog_lib/*.dist-info/licenses/LICENSE*'):
     shutil.copyfile(f,lic/(f.parents[1].name.split('.dist-info')[0]+'.txt'))
 shutil.copyfile(root/'vendor/mutagen-1.47.0.dist-info/COPYING',lic/'Mutagen.txt')
-shutil.copyfile(next((root.parent/'.tests/build-tools').glob('pyinstaller-*.dist-info/licenses/COPYING.txt')),lic/'PyInstaller.txt')
+pi=distribution('pyinstaller')
+shutil.copyfile(pi.locate_file(next(f for f in pi.files if f.name=='COPYING.txt' and '.dist-info' in f.parts[0])),lic/'PyInstaller.txt')
 shutil.copyfile(root/'vendor/yt_dlp-LICENSE.txt',lic/'yt-dlp.txt')
 with zipfile.ZipFile(lic/'sources.zip','w',zipfile.ZIP_DEFLATED) as z:
-    for pat in ['music_sources.py','vendor/yt_dlp.zip','vendor/yt_dlp-LICENSE.txt','player.py','app.js','art.js','style.css','index.html','KADR.spec','catalogs.py','lang.js','profile.js','eq.js','mark.svg','pack_windows.py','guide.txt','catalog_lib/ytmusicapi/**/*.py','vendor/mutagen/**/*.py','mark.ico','vendor/mutagen-1.47.0.dist-info/COPYING']:
+    for pat in ['session.py','KADR-Guest.cmd','music_sources.py','vendor/yt_dlp.zip','vendor/yt_dlp-LICENSE.txt','player.py','app.js','art.js','style.css','index.html','KADR.spec','catalogs.py','lang.js','profile.js','eq.js','mark.svg','pack_windows.py','guide.txt','catalog_lib/ytmusicapi/**/*.py','vendor/mutagen/**/*.py','mark.ico','vendor/mutagen-1.47.0.dist-info/COPYING']:
         for f in root.glob(pat): z.write(f,f.relative_to(root))
 with zipfile.ZipFile(root/'KADR-08-Windows-x64.zip','w',zipfile.ZIP_DEFLATED) as z:
     for f in app.rglob('*'):

@@ -2,22 +2,52 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
  const dir=path.resolve(process.argv[2]),mode=process.argv[3]||'offline';
+ if(!dir.split(path.sep).includes('.tests'))throw Error('Use an isolated .tests copy');
  const exe=path.join(dir,'KADR-08.exe');
- const proc=spawn(exe,['--serve'],{cwd:dir,windowsHide:true,env:{...process.env,PYTHONHOME:'',PYTHONPATH:'',PATH:process.env.WINDIR+'\\System32'}});
+ const guestFiles=path.join(dir,'guest-temp');
+ const userData=path.join(dir,'data');
+ const settings=path.join(userData,'settings.json');
+ const hashLibrary=()=>require('node:crypto').createHash('sha256').update(
+   fs.readdirSync(userData,{recursive:true}).sort().filter(f=>fs.statSync(path.join(userData,f)).isFile())
+   .map(f=>f+':'+require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(userData,f))).digest('hex')).join('|')
+ ).digest('hex');
+ if(mode==='guest'){
+   fs.mkdirSync(guestFiles,{recursive:true});
+   if(!fs.existsSync(settings))fs.writeFileSync(settings,JSON.stringify({name:'PRIVATE_MARKER',likes:['private-id']}));
+ }
+ const original=mode==='guest'?hashLibrary():null;
+ const proc=spawn(exe,mode==='guest'?['--serve','--guest']:['--serve'],{cwd:dir,windowsHide:true,env:{...process.env,...(mode==='guest'?{TEMP:guestFiles,TMP:guestFiles}:{}),PYTHONHOME:'',PYTHONPATH:'',PATH:process.env.WINDIR+'\\System32'}});
  const exit=new Promise(ok=>proc.on('exit',ok));
  let browser,errors=[];
  try{
   browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--mute-audio']});
+  fs.mkdirSync('refs',{recursive:true});
   const p=await browser.newPage({viewport:{width:1360,height:840}});
   p.on('pageerror',e=>{errors.push(e.message);console.log('error',e.message)});
-  p.on('requestfailed',r=>{if(r.url().includes('127.0.0.1'))console.log('failed',r.url().slice(0,40),r.failure().errorText)});
+  p.on('requestfailed',r=>{if(r.url().includes('127.0.0.1')&&r.failure().errorText!=='net::ERR_CONNECTION_REFUSED')console.log('failed',r.url().slice(0,40),r.failure().errorText)});
   p.setDefaultTimeout(5000);
   for(let n=0;n<40;n++){if(proc.exitCode!==null)throw Error('server not running');try{await p.goto('http://127.0.0.1:17866/');break}catch{await wait(250)}}
   const click=s=>p.locator(s).first().click(),tab=i=>click('#pages button:nth-child('+i+')'),snap=s=>p.screenshot({path:'refs/'+s+'.png'});
   await p.waitForFunction(()=>local.length>0||document.querySelector('#title').textContent);await wait(480);
   console.log('catalog',await p.evaluate(()=>[local.length,log.length]));
   await snap(mode==='check'?'player':'display');
-  if(mode==='flow'){
+  if(mode==='guest'){
+    await p.waitForSelector('#guestBadge');
+    assert(await p.evaluate(()=>guest&&local.length===0&&!likes.length&&!log.length));
+    assert(!((await p.content()).includes('PRIVATE_MARKER')));
+    const demo=fs.readdirSync(userData,{recursive:true}).find(f=>f.endsWith('.mp3'));
+    await p.setInputFiles('#files',path.join(userData,demo));
+    await p.waitForFunction(()=>local.length===1);
+    await click('#play');await p.waitForFunction(()=>active&&current.audio.currentTime>.25);
+    await click('#bottomLike');await click('#play');
+    await click('#settings');assert(await p.isVisible('#guestHint'));await click('#optionsClose');
+    await p.evaluate(()=>flush());await p.reload();
+    await p.waitForFunction(()=>local.length===1);
+    assert(await p.evaluate(()=>likes.length===1&&guest));
+    assert.equal(await p.evaluate(async()=>{try{await api('download',{});return false}catch(e){return true}}),true);
+    const temporary=fs.readdirSync(guestFiles).find(f=>f.startsWith('kadr-guest-'));
+    assert(temporary);assert(!fs.existsSync(path.join(guestFiles,temporary,'settings.json')));
+  }else if(mode==='flow'){
     console.log('styles',await p.evaluate(()=>[document.styleSheets.length,canvas.clientWidth,canvas.width,document.body.className,document.styleSheets[0]?.cssRules.length]));
     if(!dir.includes('.tests'))throw Error('Use test folder');
     await p.evaluate(()=>{window.drawCount=0;window.initialCanvas=$('#art');
@@ -170,14 +200,26 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     assert.deepEqual(await p.evaluate(()=>[lists[0].name,likes.length,state.rack.banks[1].bands[2].f]),['Проверка',1,580]);
     await tab(2);await click('#shelves button:nth-child(2)');await click('#shelf .tile');await snap('library');
     if(mode==='disposable'&&dir.includes('.tests')&&dir.includes('disposable')){
-     await click('#shelves button:nth-child(4)');await click('#shelf .entry button[title="Действия с треком"]');await click('dialog .danger');await click('dialog .solid');
+     await click('#shelves button:nth-child(4)');
+     const originalFiles=fs.readdirSync(userData,{recursive:true}).filter(f=>f.endsWith('.mp3')).map(f=>({
+       file:path.join(userData,f),buffer:fs.readFileSync(path.join(userData,f))
+     }));
+     await click('#shelf .entry button[title="Действия с треком"]');await click('dialog .danger');await click('dialog .solid');
      await p.waitForFunction(()=>local.length===2);console.log('test deletion OK');
-     await p.setInputFiles('#files','../.tests/ep/Нулевая фаза.mp3');
-     await wait(500)
+     const dropped=originalFiles.find(o=>!fs.existsSync(o.file));
+     assert(dropped);
+     await p.setInputFiles('#files',{name:path.basename(dropped.file),mimeType:'audio/mpeg',buffer:dropped.buffer});
+     await p.waitForFunction(()=>local.length===3)
     }
     await p.setViewportSize({width:1024,height:690});await tab(1);await wait(300);await snap('small')
   }
   assert.deepEqual(errors,[]);await p.close();await Promise.race([exit,wait(6200)]);
+  if(mode==='guest'){
+    assert.equal(proc.exitCode,0);
+    assert.equal(hashLibrary(),original);
+    assert(!fs.readdirSync(guestFiles).some(f=>f.startsWith('kadr-guest-')));
+    console.log('Verified guest isolation and temporary cleanup')
+  }
   console.log('OK',mode)
  }finally{if(browser)await browser.close();if(proc.exitCode===null)proc.kill()}
 })().catch(err=>{console.error(err);process.exitCode=1})

@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / 'vendor'))
 sys.path.insert(0, str(ROOT / 'vendor' / 'yt_dlp.zip'))
 sys.path.insert(0,str(ROOT/'catalog_lib'))
 import music_sources, catalogs
+from session import open_profile
 from functools import lru_cache
 import mutagen
 from mutagen.id3 import ID3
@@ -18,6 +19,7 @@ from mutagen.mp4 import MP4
 
 PORTABLE = True
 DATA = (Path(sys.executable).parent if getattr(sys,'frozen',False) else ROOT) / 'data'
+PERSONAL_DATA = DATA
 closing_at = None
 listeners = 0
 
@@ -414,8 +416,9 @@ class Handler(BaseHTTPRequestHandler):
                 last_seen=time.monotonic()
                 closing_at=None
                 if PORTABLE:
-                    state=DATA/'settings.json'
-                    data=state.read_text(encoding='utf-8') if state.exists() else '{}'
+                    with lock:
+                        data=self.server.profile.read()
+                    b=b.replace(b'__GUEST__',b'1' if self.server.profile.guest else b'0')
                     b=b.replace(b'<title>', ('<meta name="volna-usb" content="'+html.escape(data,quote=True)+'"><title>').encode(),1)
                 b=b.replace(b'__TOKEN__',TOKEN.encode())
             self.headers_out({'.svg':'image/svg+xml','.html':'text/html','.js':'text/javascript','.css':'text/css'}[path.suffix]+'; charset=utf-8',len(b))
@@ -461,11 +464,8 @@ class Handler(BaseHTTPRequestHandler):
             if PORTABLE and self.path=='/settings':
                 if not 0<n<=16777216: return self.send_error(413)
                 state=json.loads(self.rfile.read(n))
-                allowed=('monoTheme','noise','fade','vol','eq','history','rack','likes','lists','saved','stars','name','last','loop','shuffle','albums','prefs','recent','layoutVersion','period','byPlays')
                 with lock:
-                    tmp=DATA/'settings.new'
-                    tmp.write_text(json.dumps({k:state[k] for k in allowed if k in state},ensure_ascii=False),encoding='utf-8')
-                    tmp.replace(DATA/'settings.json')
+                    self.server.profile.write(state)
                 return self.send(True)
             if self.path=='/import':
                 name=Path(unquote(self.headers.get('X-Name',''))).name
@@ -491,6 +491,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/listen': return self.send(listen(req))
             if self.path in ('/delete','/edit'): return self.send(change_track(req,self.path=='/delete'))
             if self.path=='/download':
+                if self.server.profile.guest:
+                    return self.send({'error':'Скачивание отключено в гостевом режиме.'},403)
                 with tempfile.TemporaryDirectory(dir=DATA) as d:
                     return self.send(source_track(req,Path(d)))
             self.send_error(404)
@@ -509,9 +511,20 @@ class Handler(BaseHTTPRequestHandler):
             last_seen=time.monotonic()
 
 def launch():
+    global DATA
+    with open_profile(PERSONAL_DATA, '--guest' in sys.argv) as profile:
+        DATA=profile.path
+        try:
+            run_app(profile)
+        finally:
+            DATA=PERSONAL_DATA
+
+
+def run_app(profile):
     init()
     test='--serve' in sys.argv
     server=ThreadingHTTPServer(('127.0.0.1',17866 if test else 0),Handler)
+    server.profile=profile
     port=server.server_port
     url=f'http://127.0.0.1:{port}/'
     if not test:
@@ -522,12 +535,11 @@ def launch():
                 break
         else:
             webbrowser.open(url)
-    if server:
+    with server:
         server.timeout=.5 if PORTABLE else 2
         while listeners or busy or time.monotonic()-last_seen<180:
             if closing_at and time.monotonic()>=closing_at and not busy and not listeners: break
             server.handle_request()
-        server.server_close()
 
 if __name__=='__main__':
     try: launch()
