@@ -54,9 +54,8 @@ internal sealed class KadrHost : Form {
         tray.Icon=Icon;tray.Text=Text;tray.ContextMenuStrip=menu;
         tray.DoubleClick+=delegate { BringBack(); };
         Resize+=delegate {
-            if (!smoke && WindowState==FormWindowState.Minimized) {
-                tray.Visible=true; Hide();
-            }
+            // Normal minimize stays on the taskbar. The tray is an extra way back.
+            if (!smoke) tray.Visible=WindowState==FormWindowState.Minimized;
         };
         timeout.Tick+=delegate { Close(); };
         if (smoke) timeout.Start();
@@ -130,7 +129,9 @@ internal sealed class KadrHost : Form {
     }
 
     void BringBack() {
-        Show(); WindowState=FormWindowState.Normal; Activate(); tray.Visible=false;
+        Show();
+        if (WindowState==FormWindowState.Minimized) WindowState=FormWindowState.Normal;
+        Activate(); tray.Visible=false;
     }
 
     void Fullscreen(bool full) {

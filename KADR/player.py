@@ -620,13 +620,10 @@ def launch():
         DATA=profile.path
         try:
             if not profile.guest and os.name=='nt':
-                import msvcrt
+                from instance import acquire_or_raise
                 with (DATA.parent/'.kadr-session.lock').open('a+b') as handle:
-                    try:
-                        msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
-                    except OSError:
-                        raise ValueError('Эта фонотека уже открыта. Закрой предыдущее окно KADR-08.')
-                    run_app(profile)
+                    if acquire_or_raise(handle,ROOT/'native'/'KadrHost.exe'):
+                        run_app(profile)
             else:
                 run_app(profile)
         finally:
