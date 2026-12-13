@@ -46,7 +46,7 @@ static class Setup {
                 FormBorderStyle=FormBorderStyle.FixedDialog, MaximizeBox=false, MinimizeBox=false,
                 Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath), StartPosition=FormStartPosition.CenterScreen };
             var title=new Label {Text="KADR-08",Font=new Font("Arial",28,FontStyle.Bold),Bounds=new Rectangle(22,18,310,56)};
-            var note=new Label {Text="0.4   /   WINDOWS  X64", TextAlign=ContentAlignment.MiddleRight,Bounds=new Rectangle(296,28,184,32)};
+            var note=new Label {Text="0.5   /   WINDOWS  X64", TextAlign=ContentAlignment.MiddleRight,Bounds=new Rectangle(296,28,184,32)};
             var desc=new Label { Text="Для текущего пользователя  ·  Ярлык в меню «Пуск»\r\n"+root+
                     "\r\n\r\nПри обновлении личная фонотека сохраняется.",Bounds=new Rectangle(26,83,456,110) };
             var start=new CheckBox { Text="Запустить после установки",Checked=true,Bounds=new Rectangle(24,213,244,48) };
@@ -153,7 +153,7 @@ static class Setup {
             shortcut.Save();
             using(var key=Registry.CurrentUser.CreateSubKey(Key)) {
                 key.SetValue("DisplayName","KADR-08");
-                key.SetValue("DisplayVersion","0.4.0-alpha");
+                key.SetValue("DisplayVersion","0.5.0-alpha");
                 key.SetValue("DisplayIcon",exe);
                 key.SetValue("InstallLocation",root);
                 key.SetValue("UninstallString","\""+remove+"\"");

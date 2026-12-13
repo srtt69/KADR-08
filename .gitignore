@@ -49,3 +49,9 @@ profile.prev
 backups/
 before-restore-*/
 restore-*/
+.kadr-library
+account-test/
+host.dat
+*.dat
+sessions/
+*.pending

@@ -1,5 +1,9 @@
 'use strict';
 const english={
+ "Аккаунт":"Account",
+ "На другом устройстве":"On another device",
+ "Сначала выйди из аккаунта.":"Sign out of your account first.",
+ "Добавь этот аудиофайл на устройство.":"Import this audio file on this device.",
  "Яндекс Музыка":"Yandex Music",
  "Открой релиз в Яндекс Музыке ↗ или найди трек в YouTube Music.":"Open the release in Yandex Music ↗ or look for the track in YouTube Music.",
  "Копия и восстановление":"Backup and restore",

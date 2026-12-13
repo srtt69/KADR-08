@@ -10,7 +10,7 @@ import zipfile
 from windows_build import build_host, installer
 
 ROOT = Path(__file__).resolve().parent
-SOURCES = """KADR.spec player.py music_sources.py catalogs.py session.py backup.py vault.js signal.js
+SOURCES = """KADR.spec player.py music_sources.py catalogs.py accounts.py kadr_server.py sync_data.py sync_client.py accounts.js accounts.css session.py backup.py vault.js signal.js
 index.html style.css app.js eq.js profile.js lang.js art.js mark.svg mark.ico
 guide.txt KADR-Guest.cmd pack_windows.py""".split()
 

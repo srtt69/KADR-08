@@ -21,7 +21,7 @@
  function open(){mode(locked);dlg.showModal()}
  function freeze(value){
   pending=value;
-  dlg.querySelectorAll('button,input').forEach(el=>el.disabled=value)
+  dlg.querySelectorAll('button,input').forEach(el=>el.disabled=value||el.dataset.signed==='true')
  }
  $('#vaultOpen').onclick=open;
  $('#vaultClose').onclick=()=>dlg.close();

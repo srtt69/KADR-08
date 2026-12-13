@@ -4,7 +4,7 @@
 <meta name="kadr-locked" content="__LOCKED__">
 <meta name="kadr-guest" content="__GUEST__">
 <meta name="volna-token" content="__TOKEN__">
-<title>KADR-08</title><link rel="icon" href="/mark.svg"><link rel="stylesheet" href="style.css">
+<title>KADR-08</title><link rel="icon" href="/mark.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="accounts.css">
 </head><body>
 <div id="glass"><canvas id="art" aria-label="Генеративная визуализация"></canvas></div>
 <div class="chassis">
@@ -52,7 +52,7 @@
 </div>
 <div class="subtitle">Тяни точку по частоте и уровню. Колесо меняет Q, двойной щелчок сбрасывает полосу. Спектр после обработки.</div>
 </section>
-<section id="profile" hidden><div class="sectionHead"><div class="row"><span id="monogram"></span><h2 id="profileName">Профиль</h2><button id="rename" title="Изменить имя" data-icon="edit"></button></div><select id="period" aria-label="Период"><option value="0">За всё время</option><option value="1">За день</option><option value="7">За неделю</option><option value="30">За месяц</option><option value="365">За год</option></select></div>
+<section id="profile" hidden><div class="sectionHead"><div class="row"><span id="monogram"></span><h2 id="profileName">Профиль</h2><button id="rename" title="Изменить имя" data-icon="edit"></button></div><div class="row"><button id="accountOpen" class="key" hidden>Аккаунт</button><select id="period" aria-label="Период"><option value="0">За всё время</option><option value="1">За день</option><option value="7">За неделю</option><option value="30">За месяц</option><option value="365">За год</option></select></div></div>
 <div id="stats" class="scroll"></div></section>
 </main>
 <footer><div id="fsCover"></div><div class="transport"><button id="shuffle" data-icon="shuffle" title="Перемешать"></button><button id="prev" data-icon="prev" title="Назад"></button><button id="play" class="solid"></button><button id="next" data-icon="next" title="Далее"></button><button id="repeat" data-icon="repeat" title="Повтор"></button></div>
@@ -70,6 +70,7 @@
 <label>Графика<select id="quality"><option value="auto">Автоматически</option><option value="eco">Lite · 30 FPS</option><option value="fine">Детальная</option></select></label>
 <label>На весь экран<select id="hideControls"><option value="auto">Скрывать управление</option><option value="show">Показывать управление</option></select></label>
 <label>Подсказки поиска<select id="suggestionsEnabled"><option value="yes">Включены</option><option value="no">Выключены</option></select></label>
+<button id="accountSettings" class="key" hidden>Аккаунт</button>
 <button id="vaultOpen" class="key" data-icon="down">Копия и восстановление</button></dialog>
 <dialog id="vault">
 <div class="sectionHead"><h3>Фонотека</h3><button data-icon="close" title="Закрыть" id="vaultClose"></button></div>
@@ -86,4 +87,9 @@
 </form>
 <output id="vaultStatus" role="status"></output><button class="key" id="showBackups">Открыть папку копий</button>
 </dialog><dialog id="dialog"></dialog><div id="alert" role="status" hidden></div>
-<script src="lang.js"></script><script src="profile.js"></script><script src="signal.js"></script><script src="art.js"></script><script src="eq.js"></script><script src="app.js"></script><script src="vault.js"></script></body></html>
+<dialog id="identity" aria-labelledby="identityTitle">
+<div class="sectionHead"><h3 id="identityTitle">KADR-08</h3><button data-icon="close" id="identityClose" title="Закрыть"></button></div>
+<div id="identityBody"></div>
+<output role="status" id="identityMessage"></output>
+</dialog>
+<script src="lang.js"></script><script src="profile.js"></script><script src="signal.js"></script><script src="art.js"></script><script src="eq.js"></script><script src="app.js"></script><script src="vault.js"></script><script src="accounts.js"></script></body></html>

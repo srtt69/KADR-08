@@ -13,6 +13,8 @@ sys.path.insert(0,str(ROOT/'catalog_lib'))
 import music_sources, catalogs
 from session import open_profile, Locked
 import backup
+from accounts import Accounts
+from kadr_server import Fault
 from functools import lru_cache
 import mutagen
 from mutagen.id3 import ID3
@@ -42,7 +44,7 @@ def media_path(stored):
 MAX = 300 * 1024**2
 ZIP_LIMIT = 900 * 1024**2
 EXT = backup.AUDIO
-STATIC = {'/signal.js':'signal.js','/vault.js':'vault.js','/lang.js':'lang.js','/profile.js':'profile.js','/eq.js':'eq.js','/mark.svg':'mark.svg','/':'index.html','/style.css':'style.css','/app.js':'app.js','/art.js':'art.js'}
+STATIC = {'/accounts.js':'accounts.js','/accounts.css':'accounts.css','/signal.js':'signal.js','/vault.js':'vault.js','/lang.js':'lang.js','/profile.js':'profile.js','/eq.js':'eq.js','/mark.svg':'mark.svg','/':'index.html','/style.css':'style.css','/app.js':'app.js','/art.js':'art.js'}
 TOKEN = secrets.token_hex(24)
 lock = threading.RLock()
 requests_lock = threading.Lock()
@@ -503,8 +505,32 @@ class Handler(BaseHTTPRequestHandler):
         try:
             n=int(self.headers.get('Content-Length','0'))
             profile=self.server.profile
+            if self.path=='/account':
+                if profile.guest:
+                    return self.send_error(403)
+                if not 0<n<=16790000: return self.send_error(413)
+                try:
+                    req=json.loads(self.rfile.read(n))
+                    if not isinstance(req,dict): raise Fault('invalid')
+                    if req.get('action')!='apply' and n>8192: raise Fault('size')
+                    with requests_lock:
+                        if self.headers.get('X-Volna')!=TOKEN: return self.send_error(403)
+                    result=profile.handle(req)
+                    if result.get('reload'):
+                        with lock:
+                            TOKEN=secrets.token_hex(24)
+                            streams.clear()
+                    return self.send(result)
+                except Fault as e:
+                    return self.send({'error':str(e)},400)
+                except (OSError,sqlite3.Error,Locked):
+                    return self.send({'error':'storage'},400)
+                except (KeyError,ValueError,TypeError,AttributeError,RecursionError,OverflowError):
+                    return self.send({'error':'invalid'},400)
             if self.path in ('/backup','/restore','/recover','/backups'):
                 if profile.guest: return self.send_error(403)
+                if self.path in ('/restore','/recover') and profile.doc:
+                    return self.send({'error':'Сначала выйди из аккаунта.'},409)
                 if self.path=='/restore':
                     if not 0<n<2**40: return self.send_error(413)
                     line=self.rfile.readline(min(n,2048))
@@ -540,6 +566,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0<n<=16777216: return self.send_error(413)
                 state=json.loads(self.rfile.read(n))
                 with lock:
+                    if self.headers.get('X-Volna')!=TOKEN: return self.send_error(403)
                     self.server.profile.write(state)
                 return self.send(True)
             if self.path=='/import':
@@ -609,8 +636,14 @@ def launch():
 def run_app(profile):
     init()
     test='--serve' in sys.argv
-    server=ThreadingHTTPServer(('127.0.0.1',17866 if test else 0),Handler)
-    server.profile=profile
+    isolated=test and '.tests' in PERSONAL_DATA.parts
+    if test and not isolated:
+        raise SystemExit('Run --serve only on disposable .tests copies.')
+    port=int(os.environ.get('KADR_TEST_PORT','17866')) if isolated else 0
+    server=ThreadingHTTPServer(('127.0.0.1',port),Handler)
+    root=(PERSONAL_DATA.parent/'account-test' if test else
+          Path(os.environ.get('LOCALAPPDATA',Path.home()))/'KADR-08'/'Identity')
+    server.profile=Accounts(profile,root,testing=test)
     port=server.server_port
     url=f'http://127.0.0.1:{port}/'
     server.private=not test
@@ -636,7 +669,7 @@ def run_app(profile):
             webbrowser.open(entry)
     if not test:
         host=open_window(True)
-    with server:
+    with server, closing(server.profile):
         server.timeout=.5 if PORTABLE else 2
         while listeners or busy or time.monotonic()-last_seen<180:
             if closing_at and time.monotonic()>=closing_at and not busy and not listeners: break

@@ -67,11 +67,12 @@ async function api(path,data={},file=null,leaving=false){
  return result
 }
 const locked=$('meta[name=kadr-locked]').content==='1';
-let replacing=false;
+let replacing=false,applying=false;
 let saving,persist=Promise.resolve();
 function flush(leaving=false){
  clearTimeout(saving);saving=null;
  if(replacing||locked)return persist;
+ if(applying&&!leaving){save();return persist}
  const write=()=>api('settings',state,null,leaving).catch(()=>message(L('Не удалось сохранить настройки. Проверь доступ к папке.')));
  if(leaving)return write();
  return persist=persist.then(write)
@@ -139,7 +140,7 @@ function account(){
  if(!current||!active||current.audio.paused||current.audio.readyState<2||current.audio.seeking)return;
  if(!current.entry){
    const {id,title,artist,album}=current.track;
-   remember(current.track);current.entry={id,title,artist,album,at:Date.now(),seconds:0};log.unshift(current.entry);log.length=Math.min(3000,log.length)
+   remember(current.track);current.entry={event:crypto.randomUUID(),id,title,artist,album,at:Date.now(),seconds:0};log.unshift(current.entry);log.length=Math.min(3000,log.length)
  }
  const dt=Math.min(elapsed,2);current.entry.seconds+=dt;pending+=dt;
  if(pending>6){save();pending=0}
@@ -151,7 +152,7 @@ function rotate(arr,t){const i=arr.findIndex(x=>x.id===t.id);return i<0?[t,...ar
 function randomize(a){for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 let loading='',failedFade=false;
 async function start(t,list=null,fade=0,auto=false){
- if(!t)return;
+ if(!t||t.missing)return;
  const id=++runId;
  transitioning=true;let next;
  loading=t.provider?L('Подключение · ')+cleanTitle(t):'';status();
@@ -197,7 +198,10 @@ function advance(dir,fade=0,auto=false){
  return start(next,null,fade,auto)
 }
 let endId='';
-function playFrom(t,list){return start(t,list,active ? .22 : 0)}
+function playFrom(t,list){
+ if(t?.missing){message(L('Добавь этот аудиофайл на устройство.'));return}
+ return start(t,list.filter(item=>!item.missing),active ? .22 : 0)
+}
 async function toggle(){
  if(transitioning){++runId;loading='';transitioning=false;failedFade=true;status();return}
  if(!current||current.audio.error||current.audio.ended)return start(selected());
@@ -388,7 +392,7 @@ function menu(t,context){
  panel(cleanTitle(t));
  action(L('Добавить в плейлист'),()=>addList(t),'plus');
  action(likes.includes(t.id)?L('Убрать из любимых'):L('В любимые'),()=>like(t),'heart');
- if(t.id!==selected()?.id)action(L('Слушать следующим'),()=>addNext(t),'queue');
+ if(!t.missing&&t.id!==selected()?.id)action(L('Слушать следующим'),()=>addNext(t),'queue');
  if(context==='queue')action(L('Убрать из очереди'),()=>{queue=queue.filter(x=>x.id!==t.id);if(endId===t.id)endId=queue.at(-1)?.id;showTrack()},'minus');
  if(context?.ids){
    const i=context.ids.indexOf(t.id);
@@ -400,7 +404,7 @@ function menu(t,context){
  action(stars.includes(t.artist)?L('Убрать артиста из любимых'):L('Любимый артист · ')+t.artist,()=>{toggleID(stars,t.artist);if(page===4)profile()},'star');
  action(L('Все треки артиста'),()=>artistView(t.artist),'search');
  if(t.provider&&!guest)action(L('Скачать на устройство'),()=>download(t),'down');
- else{
+ else if(!t.provider&&!t.missing){
   action(L('Изменить в фонотеке'),()=>fields(L('Сведения о треке'),[[L('Название'),t.title],[L('Исполнитель'),t.artist],[L('Альбом'),t.album]],async(title,artist,album)=>{
     try{await api('edit',{id:t.id,title,artist,album});await refresh();message(L('Сведения обновлены'))}catch(e){message(e.message)}
   }),'edit');
@@ -424,6 +428,7 @@ function entry(t,i,list,context=null){
  const b=btn('',()=>playFrom(t,list),null,'text');
  b.append(node('b','',cleanTitle(t)),node('span','',t.artist+(context==='search'&&t.detail?'  /  '+t.detail:'')));
  b.title=t.artist+' — '+t.title;
+ if(t.missing){row.classList.add('notHere');b.lastChild.textContent+='  /  '+L('На другом устройстве')}
  row.append(node('span','index',pad(i+1)),artwork(t),b);
  if(!compact){
    if(!t.provider)row.append(btn(t.album,()=>openShelf(2,albumKey(t)),null,'album truncate'));
@@ -452,7 +457,7 @@ function showTrack(){
  if(!q.childElementCount)empty(q,L('Здесь появятся следующие треки.'));
  if(page===1)library();if(page===4)profile()
 }
-$('#clear').onclick=()=>{const pool=collection();queue=selected()?rotate(pool,selected()):pool;endId=queue.at(-1)?.id;showTrack();message(L('Очередь из фонотеки'))};
+$('#clear').onclick=()=>{const pool=collection().filter(t=>!t.missing);queue=selected()?rotate(pool,selected()):pool;endId=queue.at(-1)?.id;showTrack();message(L('Очередь из фонотеки'))};
 function empty(el,text){const div=node('div','empty',text);el.append(div);return div}
 const order=[1,2,3,0,4];
 function openShelf(n,view=null){shelf=n;detail=view;choose('shelves',order.indexOf(n));$('#filter').value='';go(1);$('#shelf').scrollTop=0}
@@ -463,7 +468,8 @@ function crumb(el,title,back,rows){
  const bar=node('div','crumb'),lead=node('div','row grow');
  if(back)lead.append(btn('',back,'back','',L('Назад')));
  lead.append(node('h3','truncate',title));bar.append(lead);
- if(rows?.length)bar.append(btn(L('Включить'),()=>playFrom(rows[0],rows),'play','key'));
+ const available=rows?.filter(t=>!t.missing);
+ if(available?.length)bar.append(btn(L('Включить'),()=>playFrom(available[0],available),'play','key'));
  el.append(bar);return bar
 }
 function renderRows(el,rows,context){
@@ -474,7 +480,8 @@ function tile(parent,item,title,sub,click){
 }
 function collection(){
  const linked=new Set([...likes,...lists.flatMap(l=>l.ids),...albums.flatMap(l=>l.ids)]);
- return [...local,...[...linked].map(id=>saved[id]).filter(Boolean)]
+ const present=new Set(local.map(t=>t.id));
+ return [...local,...[...linked].map(id=>saved[id]).filter(t=>t&&!present.has(t.id))]
 }
 function library(){
  const target=$('#shelf'),q=$('#filter').value.trim().toLowerCase();
@@ -519,7 +526,7 @@ async function refresh(){
  queue=queue.map(t=>index.get(t.id)||t).filter(t=>t.provider||index.has(t.id));
  if(!queue.length){
    const last=lookup(state.last);
-   const pool=collection();queue=last?rotate(pool,last):pool;endId=queue.at(-1)?.id
+   const pool=collection().filter(t=>!t.missing);queue=last&&!last.missing?rotate(pool,last):pool;endId=queue.at(-1)?.id
  }
  showTrack();tick()
 }

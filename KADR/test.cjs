@@ -50,7 +50,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     assert(await p.evaluate(()=>likes.length===1&&guest));
     assert.equal(await p.evaluate(async()=>{try{await api('download',{});return false}catch(e){return true}}),true);
     assert(await p.isHidden('#vaultOpen'));
-    for(const action of ['backup','restore','recover','backups']){
+    for(const action of ['backup','restore','recover','backups','account']){
      assert.equal(await p.evaluate(async path=>{try{await api(path,{});return false}catch{return true}},action),true)
     }
     const temporary=fs.readdirSync(guestFiles).find(f=>f.startsWith('kadr-guest-'));

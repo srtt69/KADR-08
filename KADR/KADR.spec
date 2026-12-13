@@ -16,7 +16,7 @@ a = Analysis(
     ['player.py'],
     pathex=['catalog_lib','vendor', 'vendor/yt_dlp.zip'],
     binaries=[],
-    datas=ssl_files+[('catalog_lib/ytmusicapi/locales','ytmusicapi/locales'),('vault.js','.'),('signal.js','.'),('lang.js','.'),('profile.js','.'),('eq.js','.'),('mark.svg','.'),('index.html', '.'), ('style.css', '.'), ('art.js', '.'), ('app.js', '.')],
+    datas=ssl_files+[('catalog_lib/ytmusicapi/locales','ytmusicapi/locales'),('accounts.js','.'),('accounts.css','.'),('vault.js','.'),('signal.js','.'),('lang.js','.'),('profile.js','.'),('eq.js','.'),('mark.svg','.'),('index.html', '.'), ('style.css', '.'), ('art.js', '.'), ('app.js', '.')],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
