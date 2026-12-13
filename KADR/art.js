@@ -205,7 +205,7 @@ const visual=(()=>{
  // Two reusable buffers contain xyz positions before perspective projection.
  const rows=96,cols=80,stride=(cols+1)*3;
  const origin=new Float32Array(rows*stride),target=new Float32Array(rows*stride);
- let camera=null,rush=false,continuous=true;
+ let camera=null,rush=false,continuous=true,signal=false;
  function field(s,out){
   const p=s.p,k=s.k,time=t*.54+p;
   for(let j=0;j<rows;j++){
@@ -365,8 +365,9 @@ const visual=(()=>{
      }
    }
    const duration=prefs.interval||9;
+   signal=!prefs.flow||prefs.flow==='signal';
    continuous=prefs.flow!=='scenes';
-   if(live){
+   if(live&&!signal){
      if(continuous){
        if(!next)renew();
        phase+=dt*(rush?1.52:(.92+.19*mid+.32*beat)/duration)
@@ -392,7 +393,8 @@ const visual=(()=>{
    g.save();g.translate(w*(.5-camera),h*(.5-camera*.27));
    const zoom=1-camera*1.22;
    g.scale(zoom,zoom);g.translate(-w*.5,-h*.5);
-   if(continuous)flow(m);
+   if(signal)SIGNAL.render(g,w,h,dt,live,light,prefs,bass,mid,air,beat,amp,background);
+   else if(continuous)flow(m);
    else {scene(now,1-m);if(next)scene(next,m)}
    g.restore();
    if(!background)effects(noise,prefs.effect||'auto');
@@ -405,6 +407,7 @@ const visual=(()=>{
    previous=now.i
  }
  function skip(live){
+   if(signal){SIGNAL.skip(live);return}
    if(continuous&&live){rush=true;return}
    renew();
    if(!live){now=next;next=null;phase=0;rush=false}

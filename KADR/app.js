@@ -66,9 +66,12 @@ async function api(path,data={},file=null,leaving=false){
  if(!r.ok)throw Error(L(result.error)||L('Ошибка сервера.'));
  return result
 }
+const locked=$('meta[name=kadr-locked]').content==='1';
+let replacing=false;
 let saving,persist=Promise.resolve();
 function flush(leaving=false){
  clearTimeout(saving);saving=null;
+ if(replacing||locked)return persist;
  const write=()=>api('settings',state,null,leaving).catch(()=>message(L('Не удалось сохранить настройки. Проверь доступ к папке.')));
  if(leaving)return write();
  return persist=persist.then(write)
@@ -297,7 +300,7 @@ for(const k of ['lang','effect','quality','step','hideControls','flow']){
  const el=$('#'+k);el.value=prefs[k]??(k==='step'?'2':el.value);
  el.onchange=()=>{
   prefs[k]=el.value;
-  if(k==='quality')resizeArt();
+  if(k==='quality'||k==='flow')resizeArt();
   if(k==='lang'){
     setLanguage(el.value);EQ.initLabels();showTrack();
     for(const n of ['noise','fade','interval','vol'])$('#'+n).oninput();
@@ -539,7 +542,7 @@ let kind='songs',searchId=0,suggestId=0,hintTimer,cursor=-1;
 $('#suggestionsEnabled').value=prefs.suggestions===false?'no':'yes';
 $('#suggestionsEnabled').onchange=e=>{prefs.suggestions=e.target.value==='yes';save()};
 const hintBox=$('#suggestions'),hintCache=new Map();
-const indexSource=()=>['apple','deezer'].includes(provider.value);
+const indexSource=()=>['apple','deezer','yandex'].includes(provider.value);
 function closeHints(){
  clearTimeout(hintTimer);suggestId++;cursor=-1;hintBox.hidden=true;term.setAttribute('aria-expanded','false');term.removeAttribute('aria-activedescendant')
 }
@@ -583,9 +586,12 @@ term.onkeydown=e=>{
  }
  if(e.key==='Enter'&&cursor>=0){e.preventDefault();items[cursor].click()}
 };
+function catalogHint(){
+ return provider.value==='yandex'?L('Открой релиз в Яндекс Музыке ↗ или найди трек в YouTube Music.'):L('Каталог релизов. Для прослушивания выбери версию на YouTube.')
+}
 function suggestion(){
  matches.replaceChildren();
- const text=indexSource()?L('Каталог релизов. Для прослушивания выбери версию на YouTube.'):provider.value==='archive'?L('Альбомы сообщества Netlabels с открытыми MP3.'):provider.value==='openverse'?L('Открытые записи и миксы. Лицензия указана у источника.'):provider.value==='youtube'?L('Подходит для официальных аудиозаписей и ссылок YouTube.'):L('Найди трек или альбом. Нажми на название, чтобы слушать без сохранения файла.');
+ const text=indexSource()?catalogHint():provider.value==='archive'?L('Альбомы сообщества Netlabels с открытыми MP3.'):provider.value==='openverse'?L('Открытые записи и миксы. Лицензия указана у источника.'):provider.value==='youtube'?L('Подходит для официальных аудиозаписей и ссылок YouTube.'):L('Найди трек или альбом. Нажми на название, чтобы слушать без сохранения файла.');
  const e=empty(matches,text);e.append(node('br'));
  const examples=['openverse','archive'].includes(provider.value)?['techno','ambient','industrial']:kind==='albums'?['2hollis Pirouette','Travis Scott ASTROWORLD','Burial Untrue']:['2hollis crush','Kevin MacLeod Cipher','Boards of Canada'];
  for(const q of examples)e.append(btn(q,()=>{term.value=q;search()},null,'key'))
@@ -596,7 +602,7 @@ function configureSource(albumsMode=false){
  term.placeholder=provider.value==='ytmusic'||indexSource()?L('Исполнитель, трек или альбом'):provider.value==='youtube'?L('Исполнитель, трек или ссылка YouTube'):provider.value==='archive'?L('Альбом, артист или жанр'):L('Трек, автор или жанр')
 }
 provider.onchange=()=>{
- configureSource(kind==='albums'&&['ytmusic','apple','deezer'].includes(provider.value));
+ configureSource(kind==='albums'&&['ytmusic','apple','deezer','yandex'].includes(provider.value));
  if(term.value.trim())search();else suggestion()
 };
 group('kinds',i=>{kind=i?'albums':'songs';if(term.value.trim())search();else suggestion()});
@@ -614,7 +620,7 @@ function indexRow(t,i,back){
  const show=()=>{
   const results=[...matches.childNodes],position=matches.scrollTop;
   const source=provider.value,q=term.value,wasAlbum=kind==='albums';
-  provider.value='youtube';configureSource();term.value=t.artist+' '+t.title+' official audio';
+  provider.value=source==='yandex'?'ytmusic':'youtube';configureSource();term.value=t.artist+' '+t.title+(source==='yandex'?'':' official audio');
   search(null,()=>{
     ++searchId;provider.value=source;configureSource(wasAlbum);term.value=q;matches.replaceChildren(...results);matches.scrollTop=position
   })
@@ -624,7 +630,7 @@ function indexRow(t,i,back){
  if(t.url?.startsWith('https://')){
   const link=node('a','','↗');link.href=t.url;link.target='_blank';link.rel='noopener noreferrer';link.title=L('Источник');r.append(link)
  }
- r.append(btn(L('Найти аудио'),show,'search','key'));return r
+ r.append(btn(provider.value==='yandex'?'YouTube Music':L('Найти аудио'),show,'search','key'));return r
 }
 async function search(album=null,returnTo=null){
  closeHints();const query=term.value.trim();if(!query)return;
@@ -647,8 +653,11 @@ async function search(album=null,returnTo=null){
   }
   const title=album?album.artist+' / '+album.title:L('Результаты · ')+result.length;
   if(indexSource()){
-    crumb(matches,title,back);
-    matches.append(node('div','catalogNote',L('Каталог релизов. Для прослушивания выбери версию на YouTube.')));
+    const bar=crumb(matches,title,back);
+    if(source==='yandex'&&album?.url){
+     const a=node('a','key',L('Яндекс Музыка')+' ↗');a.href=album.url;a.target='_blank';a.rel='noopener noreferrer';bar.append(a)
+    }
+    matches.append(node('div','catalogNote',catalogHint()));
     result.forEach((t,i)=>matches.append(indexRow(t,i)));return
   }
   const rows=result.map(t=>asTrack(t,source,provider.selectedOptions[0].textContent));
@@ -710,7 +719,7 @@ function draw(t){
  if(document.hidden)return;
  const full=!!document.fullscreenElement,background=page!==0&&!full;
  const gap=t-last;
- if(!dirty&&(!active||gap<(background?30:12)))return;
+ if(!dirty&&(!active||gap<(background||prefs.quality==='eco'?30:12)))return;
  const dt=Math.min(.12,gap/1000);last=t;
  if(active){an.getByteFrequencyData(bins);an.getByteTimeDomainData(wave)}
  if(page===3&&!full&&(dirty||t-lastPlot>=28)){EQ.paint(ctx,bins);lastPlot=t}
@@ -736,6 +745,14 @@ const observer=new ResizeObserver(entries=>{
  }
 });
 observer.observe(canvas);observer.observe($('#plot'));
+if('mediaSession' in navigator){
+ for(const [action,id] of [['previoustrack','prev'],['nexttrack','next'],['play','play'],['pause','play']]){
+  try{navigator.mediaSession.setActionHandler(action,()=>{
+    if((action==='play'&&active)||(action==='pause'&&!active)||$('dialog[open]'))return;
+    $('#'+id).click()
+  })}catch{}
+ }
+}
 EQ.init();provider.onchange();choose('shelves',3);go(0);
 refresh().catch(e=>message(e.message));
 requestAnimationFrame(draw);

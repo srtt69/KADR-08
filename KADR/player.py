@@ -11,7 +11,8 @@ sys.path.insert(0, str(ROOT / 'vendor'))
 sys.path.insert(0, str(ROOT / 'vendor' / 'yt_dlp.zip'))
 sys.path.insert(0,str(ROOT/'catalog_lib'))
 import music_sources, catalogs
-from session import open_profile
+from session import open_profile, Locked
+import backup
 from functools import lru_cache
 import mutagen
 from mutagen.id3 import ID3
@@ -19,6 +20,8 @@ from mutagen.mp4 import MP4
 
 PORTABLE = True
 DATA = (Path(sys.executable).parent if getattr(sys,'frozen',False) else ROOT) / 'data'
+if getattr(sys, 'frozen', False) and (DATA.parent/'installed.flag').is_file():
+    DATA=DATA.parent.parent/'data'
 PERSONAL_DATA = DATA
 closing_at = None
 listeners = 0
@@ -38,17 +41,20 @@ def media_path(stored):
 
 MAX = 300 * 1024**2
 ZIP_LIMIT = 900 * 1024**2
-EXT = {'.mp3', '.flac', '.m4a', '.ogg', '.opus', '.wav', '.webm', '.aac'}
-STATIC = {'/lang.js':'lang.js','/profile.js':'profile.js','/eq.js':'eq.js','/mark.svg':'mark.svg','/':'index.html','/style.css':'style.css','/app.js':'app.js','/art.js':'art.js'}
+EXT = backup.AUDIO
+STATIC = {'/signal.js':'signal.js','/vault.js':'vault.js','/lang.js':'lang.js','/profile.js':'profile.js','/eq.js':'eq.js','/mark.svg':'mark.svg','/':'index.html','/style.css':'style.css','/app.js':'app.js','/art.js':'art.js'}
 TOKEN = secrets.token_hex(24)
-lock = threading.Lock()
+lock = threading.RLock()
+requests_lock = threading.Lock()
+restoring = False
+ACCESS = secrets.token_urlsafe(32)
 last_seen = time.monotonic()
 busy = 0
 
 def init():
     DATA.mkdir(exist_ok=True)
     with db() as c:
-        c.execute('CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, title,artist,album,num INTEGER,path,cover,source)')
+        c.execute(backup.SCHEMA)
 
 @contextmanager
 def db():
@@ -356,6 +362,21 @@ def listen(req):
     return {'url':'/stream/'+nonce}
 
 
+class Upload:
+    """Drain unread bytes on rejection so the browser receives the JSON error."""
+    def __init__(self, src, size):
+        self.src, self.left = src, size
+
+    def read(self, n):
+        block = self.src.read(min(n,self.left))
+        self.left -= len(block)
+        return block
+
+    def drain(self):
+        while self.left and self.read(backup.CHUNK):
+            pass
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):
         pass
@@ -368,7 +389,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control','no-store')
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Cross-Origin-Resource-Policy','same-origin')
-        self.send_header('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://lh3.googleusercontent.com https://yt3.googleusercontent.com https://i.ytimg.com; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header('Referrer-Policy','no-referrer')
+        self.send_header('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://lh3.googleusercontent.com https://yt3.googleusercontent.com https://i.ytimg.com https://avatars.yandex.net; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'")
         for k,v in (extra or {}).items():
             self.send_header(k,v)
         self.end_headers()
@@ -380,6 +402,14 @@ class Handler(BaseHTTPRequestHandler):
         global last_seen, closing_at, listeners
         if not self.valid():
             return self.send_error(403)
+        if self.server.private:
+            cookie = 'kadr' + str(self.server.server_port) + '=' + ACCESS
+            if self.server.entry and self.path == self.server.entry:
+                self.server.entry = None
+                self.headers_out('text/plain',0,303,{'Location':'/', 'Set-Cookie':cookie+'; HttpOnly; SameSite=Strict; Path=/'})
+                return
+            if cookie not in self.headers.get('Cookie','').split('; '):
+                return self.send_error(403)
         if PORTABLE and self.path=='/window/'+TOKEN:
             # Browser closes this stream even if a pagehide notification gets lost.
             self.send_response(200)
@@ -417,7 +447,13 @@ class Handler(BaseHTTPRequestHandler):
                 closing_at=None
                 if PORTABLE:
                     with lock:
-                        data=self.server.profile.read()
+                        try:
+                            data=self.server.profile.read()
+                            locked=False
+                        except Locked:
+                            data='{}'
+                            locked=True
+                        b=b.replace(b'__LOCKED__', b'1' if locked else b'0')
                     b=b.replace(b'__GUEST__',b'1' if self.server.profile.guest else b'0')
                     b=b.replace(b'<title>', ('<meta name="volna-usb" content="'+html.escape(data,quote=True)+'"><title>').encode(),1)
                 b=b.replace(b'__TOKEN__',TOKEN.encode())
@@ -454,13 +490,52 @@ class Handler(BaseHTTPRequestHandler):
             except (ConnectionError,OSError):
                 pass
     def do_POST(self):
-        global last_seen,busy
+        global last_seen,busy,restoring,TOKEN
         if not self.valid() or self.headers.get('X-Volna')!=TOKEN or self.headers.get('Origin')!='http://'+self.headers['Host']:
             return self.send_error(403)
         last_seen=time.monotonic()
-        busy+=1
+        exclusive=self.path in ('/restore','/recover')
+        with requests_lock:
+            if restoring or (exclusive and busy) or self.headers.get('X-Volna')!=TOKEN:
+                return self.send({'error':'Дождись завершения текущей операции.'},409)
+            busy+=1
+            restoring=exclusive
         try:
             n=int(self.headers.get('Content-Length','0'))
+            profile=self.server.profile
+            if self.path in ('/backup','/restore','/recover','/backups'):
+                if profile.guest: return self.send_error(403)
+                if self.path=='/restore':
+                    if not 0<n<2**40: return self.send_error(413)
+                    line=self.rfile.readline(min(n,2048))
+                    if not line.endswith(b'\n'): return self.send_error(400)
+                    password=json.loads(line)
+                    upload=Upload(self.rfile,n-len(line))
+                    self.connection.settimeout(45)
+                    try:
+                        with lock:
+                            result=backup.restore(profile,upload,upload.left,password)
+                            TOKEN=secrets.token_hex(24)
+                            info.cache_clear()
+                            streams.clear()
+                    finally:
+                        upload.drain()
+                    return self.send(result)
+                if not 0<n<=4096: return self.send_error(413)
+                req=json.loads(self.rfile.read(n))
+                if self.path=='/recover':
+                    with lock:
+                        profile.recover()
+                        TOKEN=secrets.token_hex(24)
+                    return self.send(True)
+                if self.path=='/backups':
+                    folder=DATA.parent/'backups'
+                    folder.mkdir(exist_ok=True)
+                    os.startfile(str(folder))
+                    return self.send(True)
+                with lock:
+                    result=backup.export(profile,req.get('password'))
+                return self.send(result)
             if PORTABLE and self.path=='/settings':
                 if not 0<n<=16777216: return self.send_error(413)
                 state=json.loads(self.rfile.read(n))
@@ -507,7 +582,9 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             self.send({'error':'Не удалось обработать файл или ответ сервера.'},400)
         finally:
-            busy-=1
+            with requests_lock:
+                busy-=1
+                if exclusive: restoring=False
             last_seen=time.monotonic()
 
 def launch():
@@ -515,7 +592,16 @@ def launch():
     with open_profile(PERSONAL_DATA, '--guest' in sys.argv) as profile:
         DATA=profile.path
         try:
-            run_app(profile)
+            if not profile.guest and os.name=='nt':
+                import msvcrt
+                with (DATA.parent/'.kadr-session.lock').open('a+b') as handle:
+                    try:
+                        msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
+                    except OSError:
+                        raise ValueError('Эта фонотека уже открыта. Закрой предыдущее окно KADR-08.')
+                    run_app(profile)
+            else:
+                run_app(profile)
         finally:
             DATA=PERSONAL_DATA
 
@@ -527,19 +613,41 @@ def run_app(profile):
     server.profile=profile
     port=server.server_port
     url=f'http://127.0.0.1:{port}/'
-    if not test:
+    server.private=not test
+    host=None
+    smoke='--smoke-host' in sys.argv
+
+    def open_window(native):
+        server.entry='/open/'+secrets.token_urlsafe(32)
+        entry=url.rstrip('/')+server.entry
+        exe=ROOT/'native'/'KadrHost.exe'
+        if native and exe.is_file() and '--browser' not in sys.argv:
+            try:
+                return subprocess.Popen([str(exe), entry, 'guest' if profile.guest else 'personal'] + (['--smoke'] if smoke else []))
+            except OSError:
+                pass
+        if smoke: raise SystemExit(3)
         for browser in ('Google/Chrome/Application/chrome.exe','Microsoft/Edge/Application/msedge.exe'):
             path=next((Path(os.getenv(k,''))/browser for k in ('ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA') if (Path(os.getenv(k,''))/browser).is_file()),None)
             if path:
-                subprocess.Popen([str(path),'--app='+url,'--window-size=1450,930'])
+                subprocess.Popen([str(path),'--app='+entry,'--window-size=1450,930'])
                 break
         else:
-            webbrowser.open(url)
+            webbrowser.open(entry)
+    if not test:
+        host=open_window(True)
     with server:
         server.timeout=.5 if PORTABLE else 2
         while listeners or busy or time.monotonic()-last_seen<180:
             if closing_at and time.monotonic()>=closing_at and not busy and not listeners: break
+            if host and host.poll() is not None:
+                if smoke: raise SystemExit(host.returncode)
+                if host.returncode and not listeners:
+                    host=open_window(False)
+                elif not busy and not listeners:
+                    break
             server.handle_request()
+    if smoke: raise SystemExit(host.poll() if host and host.poll() is not None else 4)
 
 if __name__=='__main__':
     try: launch()

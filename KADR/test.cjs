@@ -11,6 +11,10 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    fs.readdirSync(userData,{recursive:true}).sort().filter(f=>fs.statSync(path.join(userData,f)).isFile())
    .map(f=>f+':'+require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(userData,f))).digest('hex')).join('|')
  ).digest('hex');
+ if(mode==='locked'){
+   const file=path.join(userData,'profile.dat');
+   fs.writeFileSync(file,'DAMAGED_PROFILE',{flag:'wx'})
+ }
  if(mode==='guest'){
    fs.mkdirSync(guestFiles,{recursive:true});
    if(!fs.existsSync(settings))fs.writeFileSync(settings,JSON.stringify({name:'PRIVATE_MARKER',likes:['private-id']}));
@@ -20,7 +24,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
  const exit=new Promise(ok=>proc.on('exit',ok));
  let browser,errors=[];
  try{
-  browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--mute-audio']});
+  browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:mode==='fallback'?['--mute-audio','--disable-webgl']:['--mute-audio']});
   fs.mkdirSync('refs',{recursive:true});
   const p=await browser.newPage({viewport:{width:1360,height:840}});
   p.on('pageerror',e=>{errors.push(e.message);console.log('error',e.message)});
@@ -45,8 +49,65 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     await p.waitForFunction(()=>local.length===1);
     assert(await p.evaluate(()=>likes.length===1&&guest));
     assert.equal(await p.evaluate(async()=>{try{await api('download',{});return false}catch(e){return true}}),true);
+    assert(await p.isHidden('#vaultOpen'));
+    for(const action of ['backup','restore','recover','backups']){
+     assert.equal(await p.evaluate(async path=>{try{await api(path,{});return false}catch{return true}},action),true)
+    }
     const temporary=fs.readdirSync(guestFiles).find(f=>f.startsWith('kadr-guest-'));
     assert(temporary);assert(!fs.existsSync(path.join(guestFiles,temporary,'settings.json')));
+  }else if(mode==='locked'){
+    await p.waitForSelector('#vault[open]');
+    assert.equal(await p.isVisible('#lockedNotice'),true);
+    assert.equal(await p.isVisible('#backupTab'),false);
+    assert.equal(await p.isVisible('#archiveFile'),true);
+    await click('#recover');await p.waitForFunction(()=>document.querySelector('#vaultStatus').textContent.length>0);
+    assert.equal(fs.readFileSync(path.join(userData,'profile.dat'),'utf8'),'DAMAGED_PROFILE')
+  }else if(mode==='fallback'){
+    await click('#play');
+    await p.waitForFunction(()=>active&&SIGNAL.stats.frame>8&&SIGNAL.stats.energy>0);
+    assert.deepEqual(await p.evaluate(()=>[SIGNAL.stats.mode,SIGNAL.stats.count]),['Canvas',1728])
+  }else if(mode==='transfer'){
+    p.setDefaultTimeout(20000);
+    await click('#play');await p.waitForFunction(()=>active&&SIGNAL.stats.frame>=16&&SIGNAL.stats.energy>0);
+    console.log('SIGNAL',await p.evaluate(()=>SIGNAL.stats));await snap('signal04');
+    const before=await p.evaluate(()=>SIGNAL.stats.shape);
+    await click('#sceneNext');await p.waitForFunction(shape=>SIGNAL.stats.shape!==shape,before);
+    await click('#expand');await p.waitForFunction(()=>!!document.fullscreenElement);
+    await wait(600);await snap('signalFull04');await p.keyboard.press('Escape');
+    await p.evaluate(()=>document.fullscreenElement?document.exitFullscreen():null);
+    await click('#bottomLike');await click('#settings');
+    await p.selectOption('#quality','eco');await p.waitForFunction(()=>SIGNAL.stats.count===1728);
+    await click('#vaultOpen');await snap('vault04');
+    const pass='demo transfer 04';
+    await p.fill('#pass',pass);await p.fill('#passRepeat',pass);await click('#vaultSubmit');
+    await p.waitForFunction(()=>document.querySelector('#vaultStatus').textContent.includes('.kadr'));
+    const backup=await p.locator('#vaultStatus').textContent();
+    const file=backup.split('\n').at(-1);
+    assert(fs.existsSync(file));assert(fs.existsSync(path.join(userData,'profile.dat')));
+    assert(!fs.existsSync(settings));
+    await click('#vaultClose');await click('#optionsClose');await click('#bottomLike');
+    assert.equal(await p.evaluate(()=>likes.length),0);
+    await click('#settings');await click('#vaultOpen');await click('#restoreTab');
+    await p.setInputFiles('#archiveFile',file);await p.fill('#pass','wrong password');
+    p.on('dialog',d=>d.accept());
+    await click('#vaultSubmit');await p.waitForFunction(()=>document.querySelector('#vaultStatus').textContent.includes('Неверный пароль'));
+    assert.equal(await p.evaluate(()=>likes.length),0);
+    await p.fill('#pass',pass);await click('#vaultSubmit');
+    await p.waitForFunction(()=>document.querySelector('#vaultStatus')?.textContent.includes('Восстановлено'));
+    await p.waitForFunction(()=>local.length===3&&likes.length===1);
+    await click('#vaultClose');await click('#play');
+    await p.waitForFunction(()=>active&&current.audio.currentTime>.25&&SIGNAL.stats.mode==='Canvas');
+    console.log('Restored',await p.evaluate(()=>[likes.length,local.length,prefs.quality,SIGNAL.stats.count]));
+    await snap('lite04')
+  }else if(mode==='yandex'){
+    p.setDefaultTimeout(22000);
+    await tab(3);await p.selectOption('#provider','yandex');await click('#kinds button:nth-child(2)');
+    await p.fill('#finder input','2hollis Pirouette');await p.press('#finder input','Enter');
+    await p.waitForSelector('#matches .tile');await click('#matches .tile');
+    await p.waitForFunction(()=>document.querySelectorAll('#matches .entry').length===16);
+    const link=await p.locator('#matches .entry a').first().getAttribute('href');
+    assert.match(link,/^https:\/\/music\.yandex\.ru\/album\/44979262\/track\//);
+    await snap('yandex04');console.log('Yandex album',link)
   }else if(mode==='flow'){
     console.log('styles',await p.evaluate(()=>[document.styleSheets.length,canvas.clientWidth,canvas.width,document.body.className,document.styleSheets[0]?.cssRules.length]));
     if(!dir.includes('.tests'))throw Error('Use test folder');
@@ -144,8 +205,8 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     console.log('persist',await p.evaluate(()=>[prefs.lang,likes.length,Object.keys(saved).length]));
     assert.equal(await p.locator('html').getAttribute('lang'),'en');
     await tab(1);await click('#play');await click('#fx');await p.evaluate(()=>{$('#interval').value=4;$('#interval').oninput()});await click('#fx');
-    const scene=await p.evaluate(()=>visual.index);
-    await p.waitForFunction(i=>visual.index!==i,scene,{timeout:8500});
+    const scene=await p.evaluate(()=>SIGNAL.stats.shape);
+    await p.waitForFunction(i=>SIGNAL.stats.shape!==i,scene,{timeout:8500});
     for(let i=0;i<9;i++){await p.evaluate(()=>visual.skip(false));await wait(50)}
   }else if(mode==='libraryQA'){
     if(!dir.includes('.tests'))throw Error('Use test folder');
@@ -190,8 +251,8 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     await click('#banks button:nth-child(2)');await p.fill('#hz','580');await p.press('#hz','Enter');
     assert.equal(await p.evaluate(()=>state.rack.banks[1].bands[2].f),580);
     await click('#bypass');await click('#bypass');await tab(1);await click('#nowActions button');await click('#nowActions button:last-child');
-    await click('dialog button:has-text("Добавить в плейлист")');await click('dialog button:has-text("Новый плейлист")');
-    await p.fill('#dialog input','Проверка');await click('dialog button:has-text("Сохранить")');
+    await click('#dialog button:has-text("Добавить в плейлист")');await click('#dialog button:has-text("Новый плейлист")');
+    await p.fill('#dialog input','Проверка');await click('#dialog button:has-text("Сохранить")');
     await tab(2);await click('#shelves button:nth-child(1)');assert.equal(await p.locator('#shelf .entry').count(),1);
     await click('#shelves button:nth-child(3)');await click('#shelf .tile');assert.equal(await p.locator('#shelf .entry').count(),1);
     await click('#shelf .text');await p.waitForFunction(()=>queue.length===1);
@@ -204,7 +265,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
      const originalFiles=fs.readdirSync(userData,{recursive:true}).filter(f=>f.endsWith('.mp3')).map(f=>({
        file:path.join(userData,f),buffer:fs.readFileSync(path.join(userData,f))
      }));
-     await click('#shelf .entry button[title="Действия с треком"]');await click('dialog .danger');await click('dialog .solid');
+     await click('#shelf .entry button[title="Действия с треком"]');await click('#dialog .danger');await click('#dialog .solid');
      await p.waitForFunction(()=>local.length===2);console.log('test deletion OK');
      const dropped=originalFiles.find(o=>!fs.existsSync(o.file));
      assert(dropped);

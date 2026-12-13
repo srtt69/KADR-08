@@ -6,13 +6,53 @@ from urllib.parse import quote, urlencode
 APPLE='https://itunes.apple.com/'
 DZ='https://api.deezer.com/'
 IA='https://archive.org/'
-INDEXES=('apple','deezer')
+INDEXES=('apple','deezer','yandex')
 SOURCES=INDEXES+('archive',)
 
 
 def digit(key):
     if not re.fullmatch(r'[0-9]{1,14}',str(key)):raise ValueError('Некорректный ID альбома.')
     return str(key)
+
+
+def yandex(q,kind,get):
+    """Metadata only. No account, OAuth, playback credentials or downloads."""
+    api = 'https://api.music.yandex.net/'
+    web = 'https://music.yandex.ru/'
+    album = {}
+    if kind == 'album':
+        album = get(api+'albums/'+digit(q)+'/with-tracks').get('result') or {}
+        data = [t for disc in album.get('volumes', []) for t in disc]
+    else:
+        section = 'albums' if kind == 'albums' else 'tracks'
+        query = urlencode(dict(text=q, type=section[:-1], page=0, nocorrect='false'))
+        result = get(api+'search?'+query).get('result') or {}
+        data = (result.get(section) or {}).get('results') or []
+    rows = []
+    for i, item in enumerate(data, 1):
+        if not item or not re.fullmatch('[0-9]{1,14}', str(item.get('id'))):
+            continue
+        key = str(item['id'])
+        record = item if kind == 'albums' else album or (item.get('albums') or [{}])[0]
+        artist = ', '.join(a['name'] for a in item.get('artists') or record.get('artists') or [] if a.get('name'))
+        title = item.get('title', '')
+        if item.get('version'):
+            title += ' ('+item['version']+')'
+        cover = item.get('coverUri') or record.get('coverUri') or ''
+        if re.fullmatch(r'avatars\.yandex\.net/get-music-content/[\w./-]+/%%', cover):
+            cover = 'https://' + cover.replace('%%', '300x300')
+        else:
+            cover = ''
+        row = dict(id=key, title=title, artist=artist or 'Яндекс Музыка', cover=cover)
+        if kind == 'albums':
+            row.update(kind='album', detail=str(item.get('year') or ''), url=web+'album/'+key)
+        else:
+            aid = str(record.get('id') or '')
+            prefix = 'album/'+aid+'/' if re.fullmatch('[0-9]{1,14}',aid) else ''
+            row.update(album=record.get('title',''), seconds=(item.get('durationMs') or 0)/1000,
+                       num=i if album else 0, url=web+prefix+'track/'+key, indexOnly=True)
+        rows.append(row)
+    return rows
 
 
 def apple(q,kind,get):
@@ -104,7 +144,7 @@ def resolve(key,get):
 
 
 def search(provider,term,kind,get):
-    return {'apple':apple,'deezer':deezer,'archive':archive}[provider](term,kind,get)
+    return {'apple':apple,'deezer':deezer,'yandex':yandex,'archive':archive}[provider](term,kind,get)
 
 
 def suggest(req,get):

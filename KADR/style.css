@@ -332,3 +332,16 @@ body:not(.reading) #glass:not(:fullscreen) #art{opacity:.94}
 }
 @media(prefers-reduced-motion:reduce){#art{transition:none}}
 
+#vaultOpen{margin-top:16px;border:1px solid var(--line);justify-content:center}
+#vault{width:min(480px,94vw);padding:24px}
+#vault h3{font-size:26px}
+#vaultTabs{display:flex;gap:6px;border-top:1px solid var(--line);padding-top:18px}
+#vaultTabs button{flex:1}
+#vaultTabs [aria-pressed=true]{color:var(--paper);background:var(--ink)}
+#vault output{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--mono);margin:18px 0}
+#vaultForm{display:block;margin:0}
+#vault p{font-size:14px;color:var(--dim)}
+#vault input{padding:10px;border:1px solid var(--line)}
+#vaultSubmit{margin-top:12px;padding:13px;width:100%}
+#vault button:disabled{opacity:.5;cursor:progress}
+#vault [hidden],#vaultOpen[hidden]{display:none}

@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="kadr-locked" content="__LOCKED__">
 <meta name="kadr-guest" content="__GUEST__">
 <meta name="volna-token" content="__TOKEN__">
 <title>KADR-08</title><link rel="icon" href="/mark.svg"><link rel="stylesheet" href="style.css">
@@ -17,7 +18,7 @@
 <div class="meters"><canvas id="vu" width="270" height="44"></canvas></div>
 <div class="scopeTools"><button id="sceneNext" title="Следующая визуализация" data-icon="cycle"></button><button id="fx" data-icon="tune" title="Визуализация"></button><button id="expand" data-icon="expand" title="На весь экран"></button></div>
 <div id="motion" hidden>
-<label>Движение <select id="flow"><option value="stream">Единый поток</option><option value="scenes">Смена сцен</option></select></label>
+<label>Движение <select id="flow"><option value="signal">SIGNAL</option><option value="stream">Единый поток</option><option value="scenes">Смена сцен</option></select></label>
 <label>Помехи <select id="effect"><option value="auto">Авто</option><option value="tape">Видеолента</option><option value="grain">Зерно</option><option value="lines">Развёртка</option><option value="drop">Срыв сигнала</option><option value="echo">Двоение</option><option value="none">Чистый сигнал</option></select></label>
 <label>Сила <input id="noise" type="range" value="28"><output></output></label>
 <label>Интервал <input id="interval" type="range" min="4" max="30" value="9"><output></output></label>
@@ -33,7 +34,7 @@
 <div class="scroll" id="shelf"></div></section>
 <section id="search" hidden>
 <div class="sectionHead"><h2>Поиск музыки</h2></div>
-<form id="finder"><select id="provider" aria-label="Источник"><option value="ytmusic">YouTube Music</option><option value="youtube">YouTube</option><option value="apple">Apple Music</option><option value="deezer">Deezer</option><option value="archive">Internet Archive</option><option value="openverse">Openverse</option></select>
+<form id="finder"><select id="provider" aria-label="Источник"><option value="ytmusic">YouTube Music</option><option value="yandex">Яндекс Музыка</option><option value="youtube">YouTube</option><option value="apple">Apple Music</option><option value="deezer">Deezer</option><option value="archive">Internet Archive</option><option value="openverse">Openverse</option></select>
 <div class="grow termWrap"><input id="term" autocomplete="off" role="combobox" aria-controls="suggestions" aria-autocomplete="list" aria-expanded="false" required type="search" maxlength="300" aria-label="Поиск музыки" placeholder="Исполнитель, трек или альбом"><div id="suggestions" role="listbox" hidden></div></div><button class="key solid" data-icon="search">Найти</button></form>
 <div class="tabs" id="kinds"><button>Треки</button><button>Альбомы</button></div>
 <div id="matches" class="scroll"></div>
@@ -66,7 +67,23 @@
 <p>Первый трек постепенно затихает, пока звучание следующего нарастает. При нуле треки играют по очереди без наложения.</p>
 <label>Шаг громкости<select id="step"><option value="1">1%</option><option value="2">2%</option><option value="5">5%</option><option value="10">10%</option></select></label>
 <label>Фон вкладок <input id="backdrop" type="range" min="0" max="100" step="5" value="60"><output></output></label>
-<label>Графика<select id="quality"><option value="auto">Автоматически</option><option value="eco">Экономная</option><option value="fine">Детальная</option></select></label>
+<label>Графика<select id="quality"><option value="auto">Автоматически</option><option value="eco">Lite · 30 FPS</option><option value="fine">Детальная</option></select></label>
 <label>На весь экран<select id="hideControls"><option value="auto">Скрывать управление</option><option value="show">Показывать управление</option></select></label>
-<label>Подсказки поиска<select id="suggestionsEnabled"><option value="yes">Включены</option><option value="no">Выключены</option></select></label></dialog><dialog id="dialog"></dialog><div id="alert" role="status" hidden></div>
-<script src="lang.js"></script><script src="profile.js"></script><script src="art.js"></script><script src="eq.js"></script><script src="app.js"></script></body></html>
+<label>Подсказки поиска<select id="suggestionsEnabled"><option value="yes">Включены</option><option value="no">Выключены</option></select></label>
+<button id="vaultOpen" class="key" data-icon="down">Копия и восстановление</button></dialog>
+<dialog id="vault">
+<div class="sectionHead"><h3>Фонотека</h3><button data-icon="close" title="Закрыть" id="vaultClose"></button></div>
+<div id="lockedNotice" hidden><p>Windows не может открыть профиль. Данные сохранены. Попробуй предыдущую версию или выбери копию с паролем.</p>
+<button id="recover" class="key">Вернуть предыдущий профиль</button></div>
+<div id="vaultTabs"><button id="backupTab" class="key">Создать копию</button><button id="restoreTab" class="key">Восстановить</button></div>
+<form id="vaultForm" autocomplete="off">
+<p id="exportNote">В копию войдут музыка, плейлисты, история и настройки. Сохрани пароль отдельно. Без него восстановление невозможно.</p>
+<div id="restoreBox" hidden><p>Копия заменит фонотеку целиком. Прежняя папка останется рядом с новой. Открывай только свои копии.</p>
+<input type="file" id="archiveFile" accept=".kadr" aria-label="Файл копии"></div>
+<label>Пароль от 10 символов<input type="password" id="pass" autocomplete="new-password" minlength="10" maxlength="256" required></label>
+<label id="repeatLabel">Повтори пароль<input type="password" id="passRepeat" autocomplete="new-password" maxlength="256"></label>
+<button type="submit" class="solid" id="vaultSubmit">Создать копию</button>
+</form>
+<output id="vaultStatus" role="status"></output><button class="key" id="showBackups">Открыть папку копий</button>
+</dialog><dialog id="dialog"></dialog><div id="alert" role="status" hidden></div>
+<script src="lang.js"></script><script src="profile.js"></script><script src="signal.js"></script><script src="art.js"></script><script src="eq.js"></script><script src="app.js"></script><script src="vault.js"></script></body></html>
