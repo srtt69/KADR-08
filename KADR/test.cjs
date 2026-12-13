@@ -35,7 +35,69 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   await p.waitForFunction(()=>local.length>0||document.querySelector('#title').textContent);await wait(480);
   console.log('catalog',await p.evaluate(()=>[local.length,log.length]));
   await snap(mode==='check'?'player':'display');
-  if(mode==='guest'){
+  if(mode==='local06'){
+    assert.equal(await p.locator('#identity,#accountOpen,#accountSettings').count(),0);
+    assert.equal(await p.inputValue('#provider'),'all');
+    assert.equal(await p.locator('#mixList .entry').count(),3);
+    await p.mouse.move(391,381);
+    await p.waitForFunction(()=>SIGNAL.stats.hover>.96);
+    await p.mouse.move(1142,380);
+    await p.waitForFunction(()=>SIGNAL.stats.hover<.02);
+    await p.mouse.click(442,360);
+    await p.mouse.move(1100,310);
+    await p.waitForFunction(()=>SIGNAL.stats.hover<.02&&SIGNAL.moving);
+    await p.waitForFunction(()=>!SIGNAL.moving);
+    const seeds=await p.evaluate(()=>{
+      const stats=[];
+      for(let i=0;i<16;i++){
+        visual.render(canvas,1/60,bins,wave,0,false,false,prefs);
+        stats.push(SIGNAL.stats);visual.skip(false)
+      }
+      return stats
+    });
+    assert.equal(new Set(seeds.map(v=>v.shape)).size,16);
+    assert.equal(new Set(seeds.map(v=>v.seed)).size,16);
+    await click('#mixPlay');await p.waitForFunction(()=>active&&SIGNAL.stats.energy>0);
+    await click('#bottomLike');await click('#next');await p.waitForFunction(()=>!transitioning&&queue.length===3);
+    await snap('mix06');
+    await click('#play');
+    const requests=[];
+    await p.route('**/radio',route=>route.fulfill({json:[{id:'00000000000',artist:'Artist',title:'Discovery'}]}));
+    await click('#mixModes button:last-child');await p.waitForFunction(()=>mix.length===1&&mix[0].title==='Discovery');
+    await p.route('**/suggest',route=>route.fulfill({json:[]}));
+    await p.route('**/search',async route=>{
+     const {provider,query,kind}=JSON.parse(route.request().postData());
+     requests.push([provider,kind,query]);
+     if(provider==='deezer')return route.fulfill({status:502,json:{error:'No network'}});
+     const title=provider==='ytmusic'||provider==='yandex'?'Shared':'Track '+provider;
+     const item={id:'a'+provider,artist:'Artist',title,album:'Record',seconds:120,detail:'Record',url:'https://example.com/',indexOnly:['apple','spotify','yandex'].includes(provider)};
+     if(kind==='albums')return route.fulfill({json:[{...item,title:'Album '+provider,kind:'album'}]});
+     return route.fulfill({json:[item]})
+    });
+    await tab(3);await p.fill('#term','Demo');await p.keyboard.press('Enter');
+    await p.waitForFunction(()=>!$('.sourceLine').innerText.includes('Поиск…'));
+    assert.equal(new Set(requests.map(r=>r[0])).size,7);
+    assert.equal(await p.locator('#matches .entry').count(),5);
+    assert.equal(await p.locator('#matches .entry .text b').getByText('Shared').count(),1);
+    await snap('search06');
+    await click('#kinds button:nth-child(2)');
+    await p.waitForSelector('#matches .tile:has-text("Album apple")');
+    await p.locator('#matches .tile:has-text("Album apple")').click();
+    await p.waitForSelector('#matches .entry');
+    assert(requests.some(r=>r[0]==='apple'&&r[1]==='album'&&r[2]==='aapple'));
+    await p.selectOption('#provider','ytmusic');
+    await p.evaluate(async()=>{for(let i=0;i<7;i++){term.value='example '+i;await search()}});
+    await p.fill('#term','');await p.focus('#term');
+    await p.waitForSelector('#suggestions [role=option]');
+    assert.equal(await p.locator('#suggestions [role=option]').count(),5);
+    await click('#suggestions .hintRow button:last-child');
+    assert.equal(await p.evaluate(()=>recent.length),4);
+    await click('#eraseRecent');
+    assert.equal(await p.evaluate(()=>recent.length),0);
+    await p.evaluate(()=>flush());await p.reload();await p.waitForFunction(()=>local.length===3);
+    assert.deepEqual(await p.evaluate(()=>[recent.length,likes.length]),[0,1]);
+    console.log('Local, mix, discovery, SIGNAL, search, partial failures, album routing and history passed')
+  }else if(mode==='guest'){
     await p.waitForSelector('#guestBadge');
     assert(await p.evaluate(()=>guest&&local.length===0&&!likes.length&&!log.length));
     assert(!((await p.content()).includes('PRIVATE_MARKER')));

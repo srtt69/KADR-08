@@ -12,7 +12,7 @@ internal sealed class KadrHost : Form {
     readonly Timer timeout = new Timer { Interval = 30000 };
     readonly Uri entry;
     readonly bool smoke, guest;
-    bool fullscreen, quitting;
+    bool fullscreen, quitting, customFrame;
     Rectangle before;
     FormWindowState previous;
     int result = 1;
@@ -77,6 +77,28 @@ internal sealed class KadrHost : Form {
             core.Settings.AreDefaultContextMenusEnabled=false;
             core.Settings.AreHostObjectsAllowed=false;
             core.Settings.IsWebMessageEnabled=false;
+            try {
+                core.Settings.IsNonClientRegionSupportEnabled=true;
+                customFrame=true;
+            } catch (NotImplementedException) { /* Legacy runtime uses the system frame. */ }
+            if (customFrame) {
+                FormBorderStyle=FormBorderStyle.None;
+                UpdateEdges();
+                Resize+=delegate { UpdateEdges(); };
+                core.Settings.IsWebMessageEnabled=true;
+                core.WebMessageReceived+=(s,e)=>{
+                    if(fullscreen || e.Source!=new Uri(entry,"/").AbsoluteUri)return;
+                    string cmd;
+                    try { cmd=e.TryGetWebMessageAsString(); } catch(ArgumentException) { return; }
+                    if(cmd=="min") WindowState=FormWindowState.Minimized;
+                    if(cmd=="max") {
+                        MaximizedBounds=Screen.FromControl(this).WorkingArea;
+                        WindowState=WindowState==FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+                    }
+                    if(cmd=="close") BeginInvoke(new Action(Close));
+                };
+                await core.AddScriptToExecuteOnDocumentCreatedAsync("window.kadrFrame=true");
+            }
             core.Settings.IsPasswordAutosaveEnabled=false;
             core.Settings.IsGeneralAutofillEnabled=false;
             core.PermissionRequested+=(s,e)=>e.State=CoreWebView2PermissionState.Deny;
@@ -143,8 +165,15 @@ internal sealed class KadrHost : Form {
             Rectangle screen=Screen.FromControl(this).Bounds;
             WindowState=FormWindowState.Normal; FormBorderStyle=FormBorderStyle.None; Bounds=screen;
         } else {
-            FormBorderStyle=FormBorderStyle.Sizable; Bounds=before; WindowState=previous;
+            if(!customFrame)FormBorderStyle=FormBorderStyle.Sizable;
+            Bounds=before; WindowState=previous;
         }
+        UpdateEdges();
+    }
+
+    void UpdateEdges() {
+        if (!customFrame)return;
+        Padding=new Padding(fullscreen || WindowState!=FormWindowState.Normal ? 0 : 5);
     }
 
     void Command(string id) {
@@ -153,6 +182,15 @@ internal sealed class KadrHost : Form {
     }
 
     protected override void WndProc(ref Message msg) {
+        if (msg.Msg==0x84 && customFrame && !fullscreen && WindowState==FormWindowState.Normal) {
+            var p=PointToClient(new Point(msg.LParam.ToInt32()));
+            int x=p.X<5 ? -1 : p.X>=ClientSize.Width-5 ? 1 : 0;
+            int y=p.Y<5 ? -1 : p.Y>=ClientSize.Height-5 ? 1 : 0;
+            if(x!=0 || y!=0) {
+                msg.Result=new IntPtr(y<0 ? (x<0?13:x>0?14:12) : y>0 ? (x<0?16:x>0?17:15) : (x<0?10:11));
+                return;
+            }
+        }
         if (msg.Msg==0x319) {
             int cmd=(int)((msg.LParam.ToInt64()>>16)&0xfff);
             if(cmd==11 || cmd==12 || cmd==14) {

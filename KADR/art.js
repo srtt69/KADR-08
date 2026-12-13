@@ -393,7 +393,7 @@ const visual=(()=>{
    g.save();g.translate(w*(.5-camera),h*(.5-camera*.27));
    const zoom=1-camera*1.22;
    g.scale(zoom,zoom);g.translate(-w*.5,-h*.5);
-   if(signal)SIGNAL.render(g,w,h,dt,live,light,prefs,bass,mid,air,beat,amp,background);
+   if(signal)SIGNAL.render(g,w,h,dt,live,light,prefs,bass,mid,air,beat,amp,background,{x:w*(.5-camera),y:h*(.5-camera*.27),zoom});
    else if(continuous)flow(m);
    else {scene(now,1-m);if(next)scene(next,m)}
    g.restore();

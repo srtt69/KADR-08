@@ -168,6 +168,25 @@ def music_catalog(term,kind):
         rows=album['tracks']
     else:
         rows=client.search(term,filter='songs',limit=20)
+    return music_rows(rows,album)
+
+
+def radio(req):
+    from ytmusicapi import YTMusic
+    client=YTMusic()
+    key=req.get('id')
+    if not key:
+        term=str(req.get('query','')).strip()[:180]
+        if not term:return []
+        seed=client.search(term,filter='songs',limit=3)
+        key=next((r.get('videoId') for r in seed if r.get('videoId')),None)
+        if not key:return []
+    data=client.get_watch_playlist(videoId=checked(key,VIDEO),radio=True,limit=24)
+    unique={r['id']:r for r in music_rows(data.get('tracks') or []) if r['id']!=key}
+    return list(unique.values())[:24]
+
+
+def music_rows(rows,album=None):
     out=[]
     for n,r in enumerate(rows,1):
         key=r.get('videoId')

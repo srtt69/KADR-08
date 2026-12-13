@@ -332,6 +332,60 @@ body:not(.reading) #glass:not(:fullscreen) #art{opacity:.94}
 }
 @media(prefers-reduced-motion:reduce){#art{transition:none}}
 
+/* Native controls occupy the existing top rail. */
+.native header,.native .brand{-webkit-app-region:drag;app-region:drag;user-select:none}
+.native header button,.native header nav,.native header .row{-webkit-app-region:no-drag;app-region:no-drag}
+#caption{display:flex;border-left:1px solid var(--line);margin-left:7px;padding-left:9px}
+#caption button{width:37px;padding:0}
+#caption svg{width:16px;height:16px}
+#caption button:last-child:hover{background:var(--ink);color:var(--paper)}
+#station{height:50%;display:flex;flex-direction:column;min-height:0;margin-bottom:clamp(12px,2.4vh,30px)}
+#station .sectionHead,aside>.sectionHead{margin:0;padding:0 4px 7px 0}
+#station .sectionHead svg{width:17px}
+.mixLead{display:flex;align-items:center;gap:14px;padding:16px 0 11px}
+#mixPlay{width:43px;min-height:43px;border-radius:2px;flex-shrink:0}
+#mixPlay svg{width:22px;height:22px}
+#mixTitle,#mixDetail{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+#mixTitle{letter-spacing:-.03em;font-size:17px}
+#mixDetail{margin-top:5px;font:12px var(--mono);color:var(--dim)}
+#mixWave{width:26%;max-width:130px}
+#mixModes{display:flex;align-items:center;justify-content:space-between;border-block:1px solid var(--line);margin-bottom:3px}
+#mixModes button{flex:1;min-height:31px;font-size:12px;color:var(--dim);padding:6px 4px}
+#mixModes button.active{background:var(--ink);color:var(--deep)}
+#mixList{padding-right:6px}
+#mixList .entry{padding:7px 0;gap:7px}
+#mixList .text b{font-size:14px}
+#mixList .text span{font-size:12px;margin-top:2px}
+#mixList .index{width:24px}
+#mixList .entry button:not(.text){padding:6px}
+#mixList .entry svg{width:16px}
+#queue .entry{padding-block:9px}
+#eraseRecent{font-size:13px;color:var(--dim)}
+#suggestions .hintRow{display:flex;align-items:center}
+#suggestions .hintRow button:first-child{flex:1}
+#suggestions .hintRow button:last-child:not(:only-child){width:38px;justify-content:center}
+#search .sourceLine{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font:12px var(--mono);color:var(--dim);padding:9px 0}
+#search .sourceLine a{color:var(--ink)}
+#matches .tile span{line-height:1.4}
+#matches .tile .origin{font:12px var(--mono);margin-top:6px;color:var(--dim)}
+#matches .entry .origin{min-width:100px;font:12px var(--mono);color:var(--dim);text-align:right}
+@media(min-width:866px) and (max-width:1150px){
+ .native header{gap:4px}.native header .row{gap:2px}.native nav{gap:1px}.native nav button{font-size:14px;padding-inline:5px}
+ .native #caption{padding-left:3px;margin-left:2px}.native #caption button{width:29px}
+ .native .brand{font-size:20px}
+}
+@media(max-height:760px){
+ .mixLead{padding:9px 0}.mixLead #mixPlay{min-height:38px;width:38px}
+ #station .sectionHead,aside>.sectionHead{padding-bottom:2px}
+ #station{height:52%}
+ #mixList .entry{padding-block:4px}
+}
+@media(max-width:865px){
+ aside{min-height:550px;flex:none}
+ #matches .entry .origin{min-width:auto;font-size:10px}
+ #matches .entry{gap:5px}
+}
+
 #vaultOpen{margin-top:16px;border:1px solid var(--line);justify-content:center}
 #vault{width:min(480px,94vw);padding:24px}
 #vault h3{font-size:26px}

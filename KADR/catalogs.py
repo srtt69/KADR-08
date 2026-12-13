@@ -6,7 +6,7 @@ from urllib.parse import quote, urlencode
 APPLE='https://itunes.apple.com/'
 DZ='https://api.deezer.com/'
 IA='https://archive.org/'
-INDEXES=('apple','deezer','yandex')
+INDEXES=('apple','deezer','yandex','spotify')
 SOURCES=INDEXES+('archive',)
 
 
@@ -143,15 +143,78 @@ def resolve(key,get):
     raise ValueError('Нет открытого MP3 для этой записи.')
 
 
+SPOTIFY_ID=r'[A-Za-z0-9]{22}'
+SPOTIFY_LINK=r'https://open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?(album|track)/('+SPOTIFY_ID+r')/?(?:[?#].*)?'
+
+
+def spotify_api(endpoint):
+    # Optional local backend credential. No redirects, user-controlled hosts or secrets in the UI.
+    import os
+    import json
+    from http.client import HTTPSConnection
+    token=os.environ.get('KADR_SPOTIFY_TOKEN','').strip()
+    if not token:
+        raise ValueError('Поиск Spotify по названию доступен по ссылке ↗. Сюда можно вставить ссылку на трек или альбом.')
+    conn=HTTPSConnection('api.spotify.com',timeout=8)
+    try:
+        conn.request('GET','/v1/'+endpoint,headers={'Authorization':'Bearer '+token})
+        response=conn.getresponse()
+        if response.status!=200:raise ValueError('Spotify не ответил. Открой поиск в браузере ↗.')
+        return json.loads(response.read(3*1024**2))
+    finally:conn.close()
+
+
+def spotify(q,kind,get):
+    import os
+    web='https://open.spotify.com/'
+    link=re.fullmatch(SPOTIFY_LINK,q)
+    if link:
+        entity,key=link.groups()
+        url=web+entity+'/'+key
+        if not os.environ.get('KADR_SPOTIFY_TOKEN'):
+            data=get(web+'oembed?'+urlencode({'url':url}))
+            return [dict(id=key,url=url,indexOnly=True,artist='Spotify',title=data.get('title') or 'Spotify',
+                         album='Spotify',linkOnly=True,entity=entity)]
+        if entity=='track':
+            data=[spotify_api('tracks/'+key+'?market=US')]
+            kind='songs'
+        else:
+            q=key
+            kind='album'
+    if kind=='album':
+        if not re.fullmatch(SPOTIFY_ID,q):raise ValueError('Некорректный ID альбома.')
+        data=[]
+        for offset in range(0,250,50):
+            page=spotify_api('albums/'+q+'/tracks?market=US&limit=50&offset='+str(offset))
+            data.extend(page.get('items') or [])
+            if not page.get('next'):break
+    elif not link:
+        entity='album' if kind=='albums' else 'track'
+        page=spotify_api('search?'+urlencode(dict(q=q,type=entity,market='US',limit=10)))
+        data=(page.get(entity+'s') or {}).get('items') or []
+    rows=[]
+    for r in data:
+        if not r or not re.fullmatch(SPOTIFY_ID,r.get('id') or ''):continue
+        artist=', '.join(a['name'] for a in r.get('artists',[]) if a.get('name'))
+        row=dict(id=r['id'],artist=artist or 'Spotify',title=r.get('name') or 'Spotify')
+        if kind=='albums':
+            row.update(kind='album',url=web+'album/'+r['id'],detail=r.get('release_date','')[:4])
+        else:
+            row.update(indexOnly=True,album=(r.get('album') or {}).get('name',''),seconds=(r.get('duration_ms') or 0)/1000,
+                       num=r.get('track_number',0),url=web+'track/'+r['id'])
+        rows.append(row)
+    return rows
+
+
 def search(provider,term,kind,get):
-    return {'apple':apple,'deezer':deezer,'yandex':yandex,'archive':archive}[provider](term,kind,get)
+    return {'spotify':spotify,'apple':apple,'deezer':deezer,'yandex':yandex,'archive':archive}[provider](term,kind,get)
 
 
 def suggest(req,get):
     term=str(req.get('query','')).strip()[:100]
     provider=req.get('provider')
     if len(term)<2 or term.startswith(('https://','http://')):return []
-    if provider in ('ytmusic','youtube'):
+    if provider in ('all','ytmusic','youtube'):
         from ytmusicapi import YTMusic
         out=YTMusic().get_search_suggestions(term)
         return [(s.get('query') if isinstance(s,dict) else s) for s in out[:7]]
